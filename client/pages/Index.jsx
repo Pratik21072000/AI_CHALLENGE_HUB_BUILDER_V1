@@ -58,22 +58,22 @@ import { useSubmission } from "@/contexts/SubmissionContext";
 import { useSubmissionReview } from "@/contexts/SubmissionReviewContext";
 import { useChallengeStatus } from "@/hooks/useChallengeStatus";
 import { toast } from "@/hooks/use-toast";
-import "@/utils/clearStuckChallenge";
-import "@/utils/debugChallenges";
-import { scoringService } from "@/services/scoringService";
-import {
-  debugDashboardState,
-  fixCommonStateIssues,
-} from "@/utils/stateDebugger";
-import { fixChallengeSubmissionFlow } from "@/utils/challengeFlowFixer";
-import { nuclearStateFix, validateSystemHealth } from "@/utils/nuclearStateFix";
-import {
-  fixPointsSystemRendering,
-  createSamplePointsData,
-} from "@/utils/pointsSystemFixer";
-import { refreshChallengeStatus } from "@/utils/refreshChallengeStatus";
-import { ensureDataConsistency } from "@/utils/ensureDataConsistency";
-import { cleanAllWithdrawnData } from "@/utils/ensureCleanAcceptanceState";
+// import "@/utils/clearStuckChallenge";
+// import "@/utils/debugChallenges";
+import { scoringService } from "@/services/scoringService.js";
+// import {
+//   debugDashboardState,
+//   fixCommonStateIssues,
+// } from "@/utils/stateDebugger";
+// import { fixChallengeSubmissionFlow } from "@/utils/challengeFlowFixer";
+// import { nuclearStateFix, validateSystemHealth } from "@/utils/nuclearStateFix";
+// import {
+//   fixPointsSystemRendering,
+//   createSamplePointsData,
+// } from "@/utils/pointsSystemFixer";
+// import { refreshChallengeStatus } from "@/utils/refreshChallengeStatus";
+// import { ensureDataConsistency } from "@/utils/ensureDataConsistency";
+import { cleanAllWithdrawnData } from "@/utils/ensureCleanAcceptanceState.js";
 
 export default function Index() {
   const { challenges, createChallenge, updateChallenge, deleteChallenge } = useChallenges();

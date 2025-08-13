@@ -1,58 +1,35 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { useAuth } from "./AuthContext";
+import { useAuth } from "./AuthContext.jsx";
+import { apiService } from '../services/api.js';
+import { toast } from '../hooks/use-toast.js';
 
 const SubmissionContext = createContext(undefined);
 
 export function SubmissionProvider({ children }) {
   const [submissions, setSubmissions] = useState([]);
+  const [loading, setLoading] = useState(true);
   const { user } = useAuth();
 
-  // Load submissions with localStorage as primary storage
+  // Load submissions from API
   useEffect(() => {
     const loadSubmissions = async () => {
       try {
-        console.log('🔄 Loading submissions from localStorage...');
-        // First try localStorage
-        const stored = localStorage.getItem('challengeHub_submissions');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          setSubmissions(parsed);
-          console.log('✅ Loaded submissions from localStorage:', parsed.length, 'records');
-          return;
-        }
+        setLoading(true);
+        console.log('🔄 Loading submissions from API...');
 
-        // Fallback to MSSQL (if available)
-        const response = await fetch('/api/mssql/submissions');
-        if (response.ok) {
-          const contentType = response.headers.get('content-type');
-          if (contentType && contentType.includes('application/json')) {
-            const data = await response.json();
-            setSubmissions(data);
-            console.log('✅ Loaded submissions from MSSQL:', data.length, 'records');
-          } else {
-            console.log('⚠️ MSSQL returned HTML instead of JSON, using localStorage fallback');
-            setSubmissions([]);
-          }
-        } else {
-          console.log('⚠️ MSSQL not available, using localStorage fallback');
-          setSubmissions([]);
-        }
+        const submissionsData = await apiService.getSubmissions();
+        setSubmissions(submissionsData);
+        console.log('✅ Loaded submissions from API:', submissionsData.length, 'records');
       } catch (error) {
-        console.log('⚠️ MSSQL not available, using localStorage fallback');
-        // Fallback to localStorage
-        try {
-          const stored = localStorage.getItem('challengeHub_submissions');
-          if (stored) {
-            const parsed = JSON.parse(stored);
-            setSubmissions(parsed);
-            console.log('✅ Loaded submissions from localStorage (error fallback):', parsed.length, 'records');
-          } else {
-            setSubmissions([]);
-          }
-        } catch (fallbackError) {
-          console.error('❌ Error loading submissions from localStorage:', fallbackError);
-          setSubmissions([]);
-        }
+        console.error('❌ Error loading submissions:', error);
+        toast({
+          title: "Error Loading Submissions",
+          description: "Failed to load submissions from database.",
+          variant: "destructive",
+        });
+        setSubmissions([]);
+      } finally {
+        setLoading(false);
       }
     };
 
@@ -62,101 +39,61 @@ export function SubmissionProvider({ children }) {
   const submitSolution = async (challengeId, formData) => {
     if (!user) {
       console.error('❌ No user logged in');
+      toast({
+        title: "Authentication Error",
+        description: "You must be logged in to submit a solution.",
+        variant: "destructive",
+      });
       return false;
     }
 
     try {
-      console.log('🔄 Skipping MSSQL (not available), using localStorage directly...');
-      // Skip MSSQL fetch since it's causing errors, go straight to localStorage
-      throw new Error('MSSQL skipped - using localStorage fallback');
+      console.log('🔄 Submitting solution via API:', challengeId);
 
-      if (response.ok) {
-        const submission = await response.json();
-        setSubmissions(prev => [...prev, submission]);
-        console.log('✅ Solution submitted to MSSQL:', submission);
-        return true;
-      } else if (response.status === 500) {
-        // MSSQL not available, fall back to localStorage
-        console.log('⚠️ MSSQL not available, saving to localStorage instead');
-        const submission = {
-          id: `sub_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-          username: user.username,
-          challengeId,
-          challenge_id: challengeId,
-          shortDescription: formData.shortDescription,
-          description: formData.shortDescription,
-          technologies: formData.technologies,
-          sourceCodeUrl: formData.sourceCodeUrl,
-          hostedAppUrl: formData.hostedAppUrl,
-          submitted: true,
-          status: 'Submitted',
-          submittedAt: new Date().toISOString(),
-          submitted_at: new Date().toISOString()
-        };
+      const submissionData = {
+        challengeId,
+        username: user.username,
+        shortDescription: formData.shortDescription,
+        description: formData.shortDescription,
+        technologies: formData.technologies,
+        sourceCodeUrl: formData.sourceCodeUrl,
+        hostedAppUrl: formData.hostedAppUrl,
+        submitted: true,
+        status: 'Submitted'
+      };
 
-        // Save to localStorage
-        const stored = JSON.parse(localStorage.getItem('challengeHub_submissions') || '[]');
-        stored.push(submission);
-        localStorage.setItem('challengeHub_submissions', JSON.stringify(stored));
+      const submission = await apiService.submitSolution(submissionData);
+      
+      // Update local state
+      setSubmissions(prev => [...prev, submission]);
+      console.log('✅ Solution submitted via API:', submission);
 
-        setSubmissions(prev => [...prev, submission]);
-        console.log('✅ Solution submitted to localStorage fallback:', submission);
-        return true;
-      } else {
-        // Safely handle error response without reading body twice
-        let errorMessage = `Failed to submit solution: ${response.status} ${response.statusText}`;
-        try {
-          const error = await response.json();
-          errorMessage = error.message || errorMessage;
-        } catch (parseError) {
-          console.warn('Could not parse error response as JSON');
-        }
-        console.error('❌ Failed to submit solution to MSSQL:', errorMessage);
-        return false;
-      }
+      toast({
+        title: "Solution Submitted",
+        description: "Your solution has been submitted successfully.",
+      });
+
+      return true;
     } catch (error) {
-      console.log('⚠️ MSSQL not available for submission, using localStorage fallback');
-      // Fallback to localStorage on network error
-      try {
-        const submission = {
-          id: `sub_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-          username: user.username,
-          challengeId,
-          challenge_id: challengeId,
-          shortDescription: formData.shortDescription,
-          description: formData.shortDescription,
-          technologies: formData.technologies,
-          sourceCodeUrl: formData.sourceCodeUrl,
-          hostedAppUrl: formData.hostedAppUrl,
-          submitted: true,
-          status: 'Submitted',
-          submittedAt: new Date().toISOString(),
-          submitted_at: new Date().toISOString()
-        };
-
-        const stored = JSON.parse(localStorage.getItem('challengeHub_submissions') || '[]');
-        stored.push(submission);
-        localStorage.setItem('challengeHub_submissions', JSON.stringify(stored));
-
-        setSubmissions(prev => [...prev, submission]);
-        console.log('✅ Solution submitted to localStorage (error fallback):', submission);
-        return true;
-      } catch (fallbackError) {
-        console.error('❌ Fallback to localStorage also failed:', fallbackError);
-        return false;
-      }
+      console.error('❌ Error submitting solution:', error);
+      toast({
+        title: "Error Submitting Solution",
+        description: "Failed to submit your solution. Please try again.",
+        variant: "destructive",
+      });
+      return false;
     }
   };
 
   const hasUserSubmitted = (username, challengeId) => {
     return submissions.some(sub => 
-      sub.username === username && sub.challenge_id === challengeId
+      sub.username === username && sub.challengeId === challengeId
     );
   };
 
   const getUserSubmission = (username, challengeId) => {
     return submissions.find(sub => 
-      sub.username === username && sub.challenge_id === challengeId
+      sub.username === username && sub.challengeId === challengeId
     ) || null;
   };
 
@@ -165,27 +102,32 @@ export function SubmissionProvider({ children }) {
   };
 
   const getChallengeSubmissions = (challengeId) => {
-    return submissions.filter(sub => sub.challenge_id === challengeId);
+    return submissions.filter(sub => sub.challengeId === challengeId);
   };
 
   const refreshSubmissions = async () => {
     try {
-      console.log('🔄 Refreshing submissions from MSSQL database...');
-      const response = await fetch('/api/mssql/submissions');
-      if (response.ok) {
-        const data = await response.json();
-        setSubmissions(data);
-        console.log('✅ Refreshed submissions from MSSQL:', data.length, 'records');
-      } else {
-        console.error('❌ Failed to refresh submissions from MSSQL');
-      }
+      setLoading(true);
+      console.log('🔄 Refreshing submissions from API...');
+
+      const submissionsData = await apiService.getSubmissions();
+      setSubmissions(submissionsData);
+      console.log('✅ Refreshed submissions from API:', submissionsData.length, 'records');
     } catch (error) {
-      console.error('❌ Error refreshing submissions from MSSQL:', error);
+      console.error('❌ Error refreshing submissions:', error);
+      toast({
+        title: "Error Refreshing Submissions",
+        description: "Failed to refresh submissions from database.",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
     }
   };
 
   const value = {
     submissions,
+    loading,
     submitSolution,
     hasUserSubmitted,
     getUserSubmission,

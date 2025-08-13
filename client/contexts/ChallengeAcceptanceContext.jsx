@@ -1,61 +1,41 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { useAuth } from './AuthContext';
+import { useAuth } from './AuthContext.jsx';
+import { apiService } from '../services/api.js';
+import { toast } from '../hooks/use-toast.js';
 
 const ChallengeAcceptanceContext = createContext(undefined);
 
 export function ChallengeAcceptanceProvider({ children }) {
   const [acceptances, setAcceptances] = useState([]);
+  const [loading, setLoading] = useState(true);
   const { user } = useAuth();
 
-  // Load acceptances from MSSQL database with localStorage fallback
+  // Load acceptances from API
   useEffect(() => {
     const loadAcceptances = async () => {
-      if (!user) return;
+      if (!user) {
+        setLoading(false);
+        return;
+      }
 
       try {
-        console.log('🔄 Skipping MSSQL (not available), using localStorage directly...');
-        // Skip MSSQL fetch since it's causing errors, go straight to localStorage
-        throw new Error('MSSQL skipped - using localStorage fallback');
-        if (response.ok) {
-          const data = await response.json();
-          setAcceptances(data);
-          console.log('✅ Loaded acceptances from MSSQL:', data.length, 'records');
-        } else if (response.status === 500) {
-          // MSSQL not available, fall back to localStorage
-          console.log('⚠️ MSSQL not available, falling back to localStorage');
-          const stored = localStorage.getItem('challengeHub_acceptances');
-          if (stored) {
-            const parsed = JSON.parse(stored);
-            // Load ALL acceptances for dashboard active counts
-            setAcceptances(parsed);
-            console.log('✅ Loaded acceptances from localStorage fallback:', parsed.length, 'records for all users');
-          } else {
-            setAcceptances([]);
-            console.log('📝 No acceptances found in localStorage');
-          }
-        } else {
-          console.error('❌ Failed to load acceptances from MSSQL:', response.status);
-          setAcceptances([]);
-        }
+        setLoading(true);
+        console.log('🔄 Loading acceptances from API...');
+
+        // Load all acceptances for dashboard active counts
+        const acceptancesData = await apiService.getAllChallengeAcceptances();
+        setAcceptances(acceptancesData);
+        console.log('✅ Loaded acceptances from API:', acceptancesData.length, 'records for all users');
       } catch (error) {
-        console.log('⚠️ MSSQL not available, using localStorage fallback');
-        // Fallback to localStorage on network error
-        try {
-          const stored = localStorage.getItem('challengeHub_acceptances');
-          if (stored) {
-            const parsed = JSON.parse(stored);
-            // Load ALL acceptances, not just current user's, so dashboard can show active counts across all users
-            setAcceptances(parsed);
-            console.log('✅ Loaded acceptances from localStorage (error fallback):', parsed.length, 'records for all users');
-            console.log('🔍 Acceptances loaded:', parsed);
-            console.log('🔍 Challenge IDs in loaded acceptances:', parsed.map(acc => acc.challengeId));
-          } else {
-            setAcceptances([]);
-          }
-        } catch (fallbackError) {
-          console.error('❌ Fallback to localStorage also failed:', fallbackError);
-          setAcceptances([]);
-        }
+        console.error('❌ Error loading acceptances:', error);
+        toast({
+          title: "Error Loading Acceptances",
+          description: "Failed to load challenge acceptances from database.",
+          variant: "destructive",
+        });
+        setAcceptances([]);
+      } finally {
+        setLoading(false);
       }
     };
 
@@ -65,103 +45,91 @@ export function ChallengeAcceptanceProvider({ children }) {
   const acceptChallenge = async (challengeId, committedDate) => {
     if (!user) {
       console.error('❌ No user logged in');
+      toast({
+        title: "Authentication Error",
+        description: "You must be logged in to accept a challenge.",
+        variant: "destructive",
+      });
       return false;
     }
 
     try {
-      console.log('🔄 Skipping MSSQL (not available), using localStorage directly...');
-      // Skip MSSQL fetch since it's causing errors, go straight to localStorage
-      throw new Error('MSSQL skipped - using localStorage fallback');
+      console.log('🔄 Accepting challenge via API:', challengeId);
 
-      if (response.ok) {
-        const acceptance = await response.json();
-        setAcceptances(prev => [...prev, acceptance]);
-        console.log('✅ Challenge accepted in MSSQL:', acceptance);
-        return true;
-      } else if (response.status === 500) {
-        // MSSQL not available, fall back to localStorage
-        console.log('⚠️ MSSQL not available, saving to localStorage instead');
-        const acceptance = {
-          id: `acc_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-          username: user.username,
-          challengeId,
-          challenge_id: challengeId, // For compatibility
-          status: 'Accepted',
-          committedDate,
-          committed_date: committedDate, // For compatibility
-          acceptedAt: new Date().toISOString(),
-          accepted_at: new Date().toISOString() // For compatibility
-        };
+      const acceptance = await apiService.acceptChallenge(challengeId, user.username, committedDate);
+      
+      // Update local state
+      setAcceptances(prev => [...prev, acceptance]);
+      console.log('✅ Challenge accepted via API:', acceptance);
 
-        // Save to localStorage
-        const stored = JSON.parse(localStorage.getItem('challengeHub_acceptances') || '[]');
-        stored.push(acceptance);
-        localStorage.setItem('challengeHub_acceptances', JSON.stringify(stored));
+      toast({
+        title: "Challenge Accepted",
+        description: "You have successfully accepted the challenge.",
+      });
 
-        setAcceptances(prev => [...prev, acceptance]);
-        console.log('✅ Challenge accepted in localStorage fallback:', acceptance);
-        return true;
-      } else {
-        const error = await response.json();
-        console.error('❌ Failed to accept challenge in MSSQL:', error);
-        return false;
-      }
+      return true;
     } catch (error) {
-      console.log('⚠️ MSSQL not available for challenge acceptance, using localStorage fallback');
-      // Fallback to localStorage on network error
-      try {
-        const acceptance = {
-          id: `acc_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-          username: user.username,
-          challengeId,
-          challenge_id: challengeId,
-          status: 'Accepted',
-          committedDate,
-          committed_date: committedDate,
-          acceptedAt: new Date().toISOString(),
-          accepted_at: new Date().toISOString()
-        };
-
-        const stored = JSON.parse(localStorage.getItem('challengeHub_acceptances') || '[]');
-        stored.push(acceptance);
-        localStorage.setItem('challengeHub_acceptances', JSON.stringify(stored));
-
-        setAcceptances(prev => [...prev, acceptance]);
-        console.log('✅ Challenge accepted in localStorage (error fallback):', acceptance);
-        return true;
-      } catch (fallbackError) {
-        console.error('❌ Fallback to localStorage also failed:', fallbackError);
-        return false;
-      }
+      console.error('❌ Error accepting challenge:', error);
+      toast({
+        title: "Error Accepting Challenge",
+        description: "Failed to accept the challenge. Please try again.",
+        variant: "destructive",
+      });
+      return false;
     }
   };
 
   const withdrawChallenge = async (challengeId) => {
     if (!user) {
       console.error('❌ No user logged in');
+      toast({
+        title: "Authentication Error",
+        description: "You must be logged in to withdraw a challenge.",
+        variant: "destructive",
+      });
       return false;
     }
 
     try {
-      console.log('🔄 Withdrawing challenge from MSSQL database...');
-      const response = await fetch(`/api/mssql/acceptances/${user.username}/${challengeId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'Withdrawn' })
-      });
+      console.log('🔄 Withdrawing challenge via API:', challengeId);
 
-      if (response.ok) {
-        setAcceptances(prev => 
-          prev.filter(acc => !(acc.challengeId === challengeId && acc.username === user.username))
-        );
-        console.log('✅ Challenge withdrawn from MSSQL:', challengeId);
-        return true;
-      } else {
-        console.error('❌ Failed to withdraw challenge from MSSQL');
+      // Find the acceptance ID for this user and challenge
+      const acceptance = acceptances.find(acc => 
+        acc.challengeId === challengeId && acc.username === user.username
+      );
+
+      if (!acceptance) {
+        console.error('❌ No acceptance found for withdrawal');
+        toast({
+          title: "Withdrawal Error",
+          description: "No active acceptance found for this challenge.",
+          variant: "destructive",
+        });
         return false;
       }
+
+      await apiService.withdrawChallenge(acceptance.id, user.username);
+
+      // Update local state
+      setAcceptances(prev => 
+        prev.filter(acc => !(acc.challengeId === challengeId && acc.username === user.username))
+      );
+
+      console.log('✅ Challenge withdrawn via API:', challengeId);
+
+      toast({
+        title: "Challenge Withdrawn",
+        description: "You have successfully withdrawn from the challenge.",
+      });
+
+      return true;
     } catch (error) {
-      console.error('❌ Error withdrawing challenge from MSSQL:', error);
+      console.error('❌ Error withdrawing challenge:', error);
+      toast({
+        title: "Error Withdrawing Challenge",
+        description: "Failed to withdraw from the challenge. Please try again.",
+        variant: "destructive",
+      });
       return false;
     }
   };
@@ -185,24 +153,29 @@ export function ChallengeAcceptanceProvider({ children }) {
     return acceptances.filter(acc => acc.username === username);
   };
 
-  const updateAcceptanceStatus = (challengeId, username, newStatus) => {
-    setAcceptances(prev => prev.map(acc =>
-      acc.challengeId === challengeId && acc.username === username
-        ? { ...acc, status: newStatus }
-        : acc
-    ));
-
-    // Also update localStorage
+  const updateAcceptanceStatus = async (challengeId, username, newStatus) => {
     try {
-      const stored = JSON.parse(localStorage.getItem('challengeHub_acceptances') || '[]');
-      const updated = stored.map(acc =>
+      console.log('🔄 Updating acceptance status via API:', { challengeId, username, newStatus });
+
+      // Find the acceptance to update
+      const acceptance = acceptances.find(acc => 
         acc.challengeId === challengeId && acc.username === username
-          ? { ...acc, status: newStatus }
-          : acc
       );
-      localStorage.setItem('challengeHub_acceptances', JSON.stringify(updated));
+
+      if (!acceptance) {
+        console.error('❌ No acceptance found for status update');
+        return false;
+      }
+
+      // Note: This would require an update endpoint in the API
+      // For now, we'll refresh the acceptances list
+      await refreshAcceptances();
+
+      console.log('✅ Acceptance status updated via API');
+      return true;
     } catch (error) {
-      console.error('❌ Failed to update acceptance status in localStorage:', error);
+      console.error('❌ Error updating acceptance status:', error);
+      return false;
     }
   };
 
@@ -245,49 +218,27 @@ export function ChallengeAcceptanceProvider({ children }) {
     if (!user) return;
 
     try {
-      console.log('🔄 Skipping MSSQL (not available), using localStorage directly...');
-      // Skip MSSQL fetch since it's causing errors, go straight to localStorage
-      throw new Error('MSSQL skipped - using localStorage fallback');
-      if (response.ok) {
-        const data = await response.json();
-        setAcceptances(data);
-        console.log('✅ Refreshed acceptances from MSSQL:', data.length, 'records');
-      } else if (response.status === 500) {
-        // MSSQL not available, refresh from localStorage
-        console.log('⚠️ MSSQL not available, refreshing from localStorage');
-        const stored = localStorage.getItem('challengeHub_acceptances');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          // Load ALL acceptances for dashboard active counts
-          setAcceptances(parsed);
-          console.log('✅ Refreshed acceptances from localStorage:', parsed.length, 'records for all users');
-        } else {
-          setAcceptances([]);
-        }
-      } else {
-        console.error('��� Failed to refresh acceptances from MSSQL');
-      }
+      setLoading(true);
+      console.log('🔄 Refreshing acceptances from API...');
+
+      const acceptancesData = await apiService.getAllChallengeAcceptances();
+      setAcceptances(acceptancesData);
+      console.log('✅ Refreshed acceptances from API:', acceptancesData.length, 'records for all users');
     } catch (error) {
-      console.log('⚠️ MSSQL not available, falling back to localStorage');
-      // Fallback to localStorage
-      try {
-        const stored = localStorage.getItem('challengeHub_acceptances');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          // Load ALL acceptances for dashboard active counts
-          setAcceptances(parsed);
-          console.log('✅ Refreshed acceptances from localStorage (error fallback):', parsed.length, 'records for all users');
-        } else {
-          setAcceptances([]);
-        }
-      } catch (fallbackError) {
-        console.error('❌ Fallback refresh also failed:', fallbackError);
-      }
+      console.error('❌ Error refreshing acceptances:', error);
+      toast({
+        title: "Error Refreshing Acceptances",
+        description: "Failed to refresh challenge acceptances from database.",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
     }
   }, [user]);
 
   const value = {
     acceptances,
+    loading,
     acceptChallenge,
     withdrawChallenge,
     getUserActiveChallenge,

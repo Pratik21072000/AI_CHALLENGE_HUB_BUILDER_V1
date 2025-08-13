@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { CHALLENGE_STATUS, createChallenge } from '@shared/types';
-import { PointsService } from '@/services/PointsService';
+import { PointsService } from '@/services/PointsService.js';
 import { apiService } from '@/services/api';
 import { toast } from '@/hooks/use-toast';
 import { useAuth } from './AuthContext';
@@ -152,68 +152,62 @@ export function ChallengesProvider({ children }) {
     return await addChallenge(newChallenge);
   };
 
-  // Update challenge in localStorage
+  // Update challenge in database
   const updateChallenge = async (id, updatedChallenge) => {
     try {
-      console.log('💾 Updating challenge in localStorage:', id);
+      console.log('💾 Updating challenge via API:', id);
 
-      const updated = {
-        ...updatedChallenge,
-        lastUpdated: new Date().toISOString()
-      };
-
-      // Update in localStorage
-      const stored = JSON.parse(localStorage.getItem('challengeHub_challenges') || '[]');
-      const updatedStored = stored.map(challenge =>
-        challenge.id === id ? { ...challenge, ...updated } : challenge
-      );
-      localStorage.setItem('challengeHub_challenges', JSON.stringify(updatedStored));
-
+      const updated = await apiService.updateChallenge(id, updatedChallenge);
+      
       // Update local state
       setChallenges(prev => {
-        const updatedList = prev.map(challenge =>
-          challenge.id === id ? { ...challenge, ...updated } : challenge
+        const updatedList = prev.map(challenge => 
+          challenge.id === id ? updated : challenge
         );
-        const sortedUpdated = sortChallengesByLatest(updatedList);
-        console.log('✅ Challenge updated in localStorage:', id);
-        return sortedUpdated;
+        return sortChallengesByLatest(updatedList);
       });
+
+      toast({
+        title: "Challenge Updated",
+        description: "Challenge has been updated successfully.",
+      });
+
+      return updated;
     } catch (error) {
-      console.error('❌ Error updating challenge in localStorage:', error);
+      console.error('❌ Error updating challenge:', error);
       toast({
         title: "Error Updating Challenge",
-        description: "Failed to update challenge in storage.",
+        description: "Failed to update challenge.",
         variant: "destructive",
       });
       throw error;
     }
   };
 
-  // Delete challenge from localStorage
+  // Delete challenge from database
   const deleteChallenge = async (id) => {
     try {
-      console.log('💾 Deleting challenge from localStorage:', id);
+      console.log('💾 Deleting challenge via API:', id);
 
-      // Delete from localStorage
-      const stored = JSON.parse(localStorage.getItem('challengeHub_challenges') || '[]');
-      const updated = stored.filter(challenge => challenge.id !== id);
-      localStorage.setItem('challengeHub_challenges', JSON.stringify(updated));
+      await apiService.deleteChallenge(id);
 
       // Update local state
       setChallenges(prev => {
         const updated = prev.filter(challenge => challenge.id !== id);
-        console.log('✅ Challenge deleted from localStorage:', id);
+        console.log('✅ Challenge deleted via API:', id);
         return updated;
       });
 
-      // Clean up related data in localStorage
-      cleanupChallengeRelatedDataLocal(id);
+      toast({
+        title: "Challenge Deleted",
+        description: "Challenge has been deleted successfully.",
+      });
 
     } catch (error) {
-      console.error('❌ Error deleting challenge from localStorage:', error);
+      console.error('❌ Error deleting challenge:', error);
       toast({
         title: "Error Deleting Challenge",
-        description: "Failed to delete challenge from storage.",
+        description: "Failed to delete challenge.",
         variant: "destructive",
       });
       throw error;

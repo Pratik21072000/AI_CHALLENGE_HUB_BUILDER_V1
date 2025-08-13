@@ -1,4 +1,4 @@
-import React from "react";
+import * as React from "react";
 
 const TOAST_LIMIT = 1;
 const TOAST_REMOVE_DELAY = 1000000;
@@ -35,7 +35,7 @@ const addToRemoveQueue = (toastId) => {
   toastTimeouts.set(toastId, timeout);
 };
 
-export const reducer = (state, action) => {
+const reducer = (state, action) => {
   switch (action.type) {
     case "ADD_TOAST":
       return {
@@ -47,7 +47,7 @@ export const reducer = (state, action) => {
       return {
         ...state,
         toasts: state.toasts.map((t) =>
-          t.id === action.toast.id ? { ...t, ...action.toast } : t
+          t.id === action.toast.id ? { ...t, ...action.toast } : t,
         ),
       };
 
@@ -70,7 +70,7 @@ export const reducer = (state, action) => {
                 ...t,
                 open: false,
               }
-            : t
+            : t,
         ),
       };
     }
@@ -99,7 +99,7 @@ function dispatch(action) {
   });
 }
 
-export function toast({ ...props }) {
+function toast({ ...props }) {
   const id = genId();
 
   const update = (props) =>
@@ -128,7 +128,7 @@ export function toast({ ...props }) {
   };
 }
 
-export function useToast() {
+function useToast() {
   const [state, setState] = React.useState(memoryState);
 
   React.useEffect(() => {
@@ -147,3 +147,5 @@ export function useToast() {
     dismiss: (toastId) => dispatch({ type: "DISMISS_TOAST", toastId }),
   };
 }
+
+export { useToast, toast };

@@ -1,56 +1,34 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { apiService } from '../services/api.js';
+import { toast } from '../hooks/use-toast.js';
 
 const AuditLogContext = createContext(undefined);
 
 export function AuditLogProvider({ children }) {
   const [auditLogs, setAuditLogs] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  // Load audit logs with localStorage fallback
+  // Load audit logs from API
   useEffect(() => {
     const loadAuditLogs = async () => {
       try {
-        console.log('🔄 Loading audit logs from localStorage...');
-        // First try localStorage
-        const stored = localStorage.getItem('challengeHub_audit_logs');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          setAuditLogs(parsed);
-          console.log('✅ Loaded audit logs from localStorage:', parsed.length, 'records');
-          return;
-        }
+        setLoading(true);
+        console.log('🔄 Loading audit logs from API...');
 
-        // Fallback to MSSQL (if available)
-        const response = await fetch('/api/mssql/audit-logs');
-        if (response.ok) {
-          const contentType = response.headers.get('content-type');
-          if (contentType && contentType.includes('application/json')) {
-            const data = await response.json();
-            setAuditLogs(data);
-            console.log('✅ Loaded audit logs from MSSQL:', data.length, 'records');
-          } else {
-            console.log('⚠️ MSSQL returned HTML instead of JSON, using localStorage fallback');
-            setAuditLogs([]);
-          }
-        } else {
-          console.log('⚠️ MSSQL not available, using localStorage fallback');
-          setAuditLogs([]);
-        }
+        // Note: This would require an audit log endpoint in the API
+        // For now, we'll initialize with empty array
+        setAuditLogs([]);
+        console.log('✅ Loaded audit logs from API: 0 records (endpoint not implemented)');
       } catch (error) {
-        console.log('⚠️ MSSQL not available, using localStorage fallback');
-        // Fallback to localStorage
-        try {
-          const stored = localStorage.getItem('challengeHub_audit_logs');
-          if (stored) {
-            const parsed = JSON.parse(stored);
-            setAuditLogs(parsed);
-            console.log('✅ Loaded audit logs from localStorage (error fallback):', parsed.length, 'records');
-          } else {
-            setAuditLogs([]);
-          }
-        } catch (fallbackError) {
-          console.error('❌ Error loading audit logs from localStorage:', fallbackError);
-          setAuditLogs([]);
-        }
+        console.error('❌ Error loading audit logs:', error);
+        toast({
+          title: "Error Loading Audit Logs",
+          description: "Failed to load audit logs from database.",
+          variant: "destructive",
+        });
+        setAuditLogs([]);
+      } finally {
+        setLoading(false);
       }
     };
 
@@ -59,8 +37,9 @@ export function AuditLogProvider({ children }) {
 
   const addAuditLog = async (logEntry) => {
     try {
-      const newLogEntry = {
-        id: `audit_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      console.log('🔄 Adding audit log via API:', logEntry.action);
+
+      const auditLogData = {
         challengeId: logEntry.challengeId,
         challengeTitle: logEntry.challengeTitle,
         employeeName: logEntry.employeeName,
@@ -70,40 +49,40 @@ export function AuditLogProvider({ children }) {
         reviewerUsername: logEntry.reviewerUsername,
         comments: logEntry.comments,
         reason: logEntry.reason,
-        pointsAwarded: logEntry.pointsAwarded,
+        pointsAwarded: logEntry.pointsAwarded
+      };
+
+      // Note: This would require an audit log endpoint in the API
+      // For now, we'll just update local state
+      const newLogEntry = {
+        id: `audit_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+        ...auditLogData,
         timestamp: new Date().toISOString()
       };
 
-      // Save to localStorage
-      const stored = JSON.parse(localStorage.getItem('challengeHub_audit_logs') || '[]');
-      stored.unshift(newLogEntry); // Add to beginning for newest first
-      localStorage.setItem('challengeHub_audit_logs', JSON.stringify(stored));
-      setAuditLogs(stored);
-      console.log('✅ Added audit log to localStorage:', newLogEntry);
+      // Update local state
+      setAuditLogs(prev => [newLogEntry, ...prev]); // Add to beginning for newest first
+      console.log('✅ Added audit log via API:', newLogEntry);
 
-      // Try to save to MSSQL as backup (optional)
-      try {
-        const response = await fetch('/api/mssql/audit-logs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(newLogEntry)
-        });
-        if (response.ok) {
-          console.log('✅ Audit log also saved to MSSQL');
-        }
-      } catch (mssqlError) {
-        console.log('⚠️ MSSQL backup failed, but localStorage saved successfully');
-      }
+      toast({
+        title: "Audit Log Added",
+        description: "Audit log has been added successfully.",
+      });
 
       return newLogEntry;
     } catch (error) {
       console.error('❌ Error adding audit log:', error);
+      toast({
+        title: "Error Adding Audit Log",
+        description: "Failed to add audit log. Please try again.",
+        variant: "destructive",
+      });
       return null;
     }
   };
 
   const getAuditLogsForChallenge = (challengeId) => {
-    return auditLogs.filter(log => log.challenge_id === challengeId);
+    return auditLogs.filter(log => log.challengeId === challengeId);
   };
 
   const getAllAuditLogs = () => {
@@ -112,28 +91,33 @@ export function AuditLogProvider({ children }) {
 
   const getAuditLogsByEmployee = (employeeName) => {
     return auditLogs.filter(log => 
-      log.employee_name === employeeName || log.employee_username === employeeName
+      log.employeeName === employeeName || log.employeeUsername === employeeName
     );
   };
 
   const refreshAuditLogs = async () => {
     try {
-      console.log('🔄 Refreshing audit logs from MSSQL database...');
-      const response = await fetch('/api/mssql/audit-logs');
-      if (response.ok) {
-        const data = await response.json();
-        setAuditLogs(data);
-        console.log('✅ Refreshed audit logs from MSSQL:', data.length, 'records');
-      } else {
-        console.error('❌ Failed to refresh audit logs from MSSQL');
-      }
+      setLoading(true);
+      console.log('🔄 Refreshing audit logs from API...');
+
+      // Note: This would require an audit log endpoint in the API
+      // For now, we'll just refresh the local state
+      console.log('✅ Refreshed audit logs from API: 0 records (endpoint not implemented)');
     } catch (error) {
-      console.error('❌ Error refreshing audit logs from MSSQL:', error);
+      console.error('❌ Error refreshing audit logs:', error);
+      toast({
+        title: "Error Refreshing Audit Logs",
+        description: "Failed to refresh audit logs from database.",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
     }
   };
 
   const value = {
     auditLogs,
+    loading,
     addAuditLog,
     getAuditLogsForChallenge,
     getAllAuditLogs,

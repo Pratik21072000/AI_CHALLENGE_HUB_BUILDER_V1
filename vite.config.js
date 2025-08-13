@@ -6,7 +6,7 @@ import path from "path";
 export default defineConfig(({ mode }) => ({
   server: {
     host: "::",
-    port: 8080,
+    port: 8081,
     hmr: false, // Completely disable HMR to prevent fetch errors
     ws: false,  // Disable WebSocket connections
     fs: {
@@ -24,12 +24,39 @@ export default defineConfig(({ mode }) => ({
       "@shared": path.resolve(process.cwd(), "./shared"),
     },
   },
+  esbuild: {
+    loader: "jsx",
+    include: /.*\.[tj]sx?$/,
+    exclude: [],
+  },
+  optimizeDeps: {
+    esbuildOptions: {
+      loader: {
+        '.js': 'jsx',
+        '.ts': 'tsx',
+        '.tsx': 'tsx',
+      },
+    },
+    exclude: [
+      'client/utils/*.ts',
+      'client/services/*.ts',
+      'client/hooks/use-toast.ts',
+      'client/lib/utils.ts'
+    ]
+  },
+  define: {
+    global: 'globalThis',
+  },
+  assetsInclude: ['**/*.ts', '**/*.tsx'],
 }));
 
 function expressPlugin() {
   return {
     name: "express-server",
     configureServer(server) {
+      // Disable WebSocket connections
+      server.ws = null;
+      
       // Simple Express server integration for development
       server.middlewares.use('/api', async (req, res, next) => {
         // Simple API proxy for development
