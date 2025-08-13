@@ -3,23 +3,80 @@ import { sequelize } from '../config/database.js';
 
 const router = express.Router();
 
+// Helper function to create parameter object for MSSQL or array for SQLite
+const createParams = (values) => {
+  const isMSSQL = sequelize.getDialect() === 'mssql';
+  if (isMSSQL) {
+    const params = {};
+    values.forEach((value, index) => {
+      params[`param${index}`] = value;
+    });
+    return params;
+  }
+  return values;
+};
+
 // Get all submissions
 router.get('/', async (req, res) => {
   try {
-    const [results] = await sequelize.query(`
-      SELECT 
-        s.*,
-        c.title as challengeTitle,
-        c.points as challengePoints
-      FROM submissions s
-      JOIN challenges c ON s.challenge_id = c.id
-      ORDER BY s.submitted_at DESC
-    `);
+    const isMSSQL = sequelize.getDialect() === 'mssql';
+    
+    let query;
+    if (isMSSQL) {
+      query = `
+        SELECT s.*, c.title as challenge_title, c.points as challenge_points, u.display_name
+        FROM [CH].[Submissions] s
+        JOIN [CH].[Challenges] c ON s.[challenge_id] = c.[id]
+        LEFT JOIN [CH].[Users] u ON s.[username] = u.[username]
+        ORDER BY s.[submitted_at] DESC
+      `;
+    } else {
+      query = `
+        SELECT s.*, c.title as challenge_title, c.points as challenge_points
+        FROM submissions s
+        JOIN challenges c ON s.challenge_id = c.id
+        ORDER BY s.submitted_at DESC
+      `;
+    }
 
+    const [results] = await sequelize.query(query);
     res.json(results);
   } catch (error) {
     console.error('Error fetching submissions:', error);
-    res.status(500).json({ error: 'Failed to fetch submissions' });
+    res.status(500).json({ error: 'Failed to fetch submissions', details: error.message });
+  }
+});
+
+// Get reviews
+router.get('/reviews', async (req, res) => {
+  try {
+    const isMSSQL = sequelize.getDialect() === 'mssql';
+    
+    let query;
+    if (isMSSQL) {
+      query = `
+        SELECT sr.*, s.username, s.challenge_id, c.title as challenge_title, u.display_name
+        FROM [CH].[SubmissionReviews] sr
+        JOIN [CH].[Submissions] s ON sr.[submission_id] = s.[id]
+        JOIN [CH].[Challenges] c ON s.[challenge_id] = c.[id]
+        LEFT JOIN [CH].[Users] u ON s.[username] = u.[username]
+        ORDER BY sr.[reviewed_at] DESC
+      `;
+    } else {
+      query = `
+        SELECT sr.*, s.username, s.challenge_id, c.title as challenge_title
+        FROM submission_reviews sr
+        JOIN submissions s ON sr.submission_id = s.id
+        JOIN challenges c ON s.challenge_id = c.id
+        ORDER BY sr.reviewed_at DESC
+      `;
+    }
+
+    const [results] = await sequelize.query(query);
+    res.json(results);
+  } catch (error) {
+    console.error('Error fetching reviews:', error);
+    res.status(500).json({ error: 'Failed to fetch reviews', details: error.message });
   }
 });
 
@@ -27,19 +84,27 @@ router.get('/', async (req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-
-    const [results] = await sequelize.query(`
-      SELECT 
-        s.*,
-        c.title as challengeTitle,
-        c.points as challengePoints,
-        c.description as challengeDescription
-      FROM submissions s
-      JOIN challenges c ON s.challenge_id = c.id
-      WHERE s.id = ?
-    `, {
-      replacements: [id]
-    });
+    const isMSSQL = sequelize.getDialect() === 'mssql';
+    
+    let query;
+    if (isMSSQL) {
+      query = `
+        SELECT s.*, c.title as challenge_title, c.points as challenge_points, u.display_name 
+        FROM [CH].[Submissions] s 
+        JOIN [CH].[Challenges] c ON s.[challenge_id] = c.[id] 
+        LEFT JOIN [CH].[Users] u ON s.[username] = u.[username] 
+        WHERE s.[id] = @param0
+      `;
+    } else {
+      query = `
+        SELECT s.*, c.title as challenge_title, c.points as challenge_points
+        FROM submissions s 
+        JOIN challenges c ON s.challenge_id = c.id 
+        WHERE s.id = ?
+      `;
+    }
+    
+    const [results] = await sequelize.query(query, { replacements: createParams([id]) });
 
     if (results.length === 0) {
       return res.status(404).json({ error: 'Submission not found' });
@@ -48,102 +113,86 @@ router.get('/:id', async (req, res) => {
     res.json(results[0]);
   } catch (error) {
     console.error('Error fetching submission:', error);
-    res.status(500).json({ error: 'Failed to fetch submission' });
+    res.status(500).json({ error: 'Failed to fetch submission', details: error.message });
   }
 });
 
-// Submit solution
+// Create new submission
 router.post('/', async (req, res) => {
   try {
     const {
-      username,
       challengeId,
-      fileUrl,
-      fileName,
-      fileSize,
+      username,
       shortDescription,
+      description,
       technologies,
       sourceCodeUrl,
-      hostedAppUrl,
-      supportingDocs,
-      videoFile
+      hostedAppUrl
     } = req.body;
 
-    // Check if user has accepted this challenge
-    const [acceptance] = await sequelize.query(`
-      SELECT * FROM challenge_acceptances 
-      WHERE challenge_id = ? AND username = ? AND status = 'Accepted'
-    `, {
-      replacements: [challengeId, username]
-    });
-
-    if (acceptance.length === 0) {
-      return res.status(400).json({ error: 'You must accept the challenge before submitting' });
+    const isMSSQL = sequelize.getDialect() === 'mssql';
+    
+    let query;
+    if (isMSSQL) {
+      query = `
+        INSERT INTO [CH].[Submissions] (
+          [challenge_id], [username], [short_description], [description], 
+          [technologies], [source_code_url], [hosted_app_url], [submitted], [status]
+        ) OUTPUT INSERTED.[id]
+        VALUES (@param0, @param1, @param2, @param3, @param4, @param5, @param6, 1, 'Submitted')
+      `;
+    } else {
+      query = `
+        INSERT INTO submissions (
+          challenge_id, username, short_description, description, 
+          technologies, source_code_url, hosted_app_url, submitted, status,
+          submitted_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'Submitted', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      `;
     }
 
-    // Check if already submitted
-    const [existingSubmission] = await sequelize.query(`
-      SELECT * FROM submissions 
-      WHERE challenge_id = ? AND username = ?
-    `, {
-      replacements: [challengeId, username]
+    const values = [
+      challengeId,
+      username,
+      shortDescription,
+      description,
+      JSON.stringify(technologies),
+      sourceCodeUrl,
+      hostedAppUrl
+    ];
+
+    const [result] = await sequelize.query(query, {
+      replacements: createParams(values)
     });
 
-    if (existingSubmission.length > 0) {
-      return res.status(400).json({ error: 'You have already submitted for this challenge' });
+    let submissionId;
+    if (isMSSQL) {
+      submissionId = result[0].id;
+    } else {
+      // For SQLite, get the last inserted ID
+      const [lastIdResult] = await sequelize.query('SELECT last_insert_rowid() as id');
+      submissionId = lastIdResult[0].id;
     }
 
-    // Create submission
-    const [result] = await sequelize.query(`
-      INSERT INTO submissions (
-        username, challenge_id, submitted, submitted_at, file_url, file_name, 
-        file_size, short_description, technologies, source_code_url, 
-        hosted_app_url, supporting_docs, video_file, status
-      ) VALUES (?, ?, true, NOW(), ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Submitted')
-    `, {
-      replacements: [
-        username,
-        challengeId,
-        fileUrl,
-        fileName,
-        fileSize,
-        shortDescription,
-        technologies,
-        sourceCodeUrl,
-        hostedAppUrl,
-        JSON.stringify(supportingDocs || []),
-        JSON.stringify(videoFile || null)
-      ]
-    });
+    // Update challenge acceptance status
+    await sequelize.query(
+      isMSSQL 
+        ? `UPDATE [CH].[ChallengeAcceptances] SET [status] = 'Submitted', [updated_at] = SYSUTCDATETIME() WHERE [challenge_id] = @param0 AND [username] = @param1`
+        : `UPDATE challenge_acceptances SET status = 'Submitted', updated_at = CURRENT_TIMESTAMP WHERE challenge_id = ? AND username = ?`,
+      { replacements: createParams([challengeId, username]) }
+    );
 
-    // Update acceptance status
-    await sequelize.query(`
-      UPDATE challenge_acceptances 
-      SET status = 'Submitted'
-      WHERE challenge_id = ? AND username = ?
-    `, {
-      replacements: [challengeId, username]
-    });
-
-    // Update challenge status
-    await sequelize.query(`
-      UPDATE challenges 
-      SET status = 'Submitted'
-      WHERE id = ?
-    `, {
-      replacements: [challengeId]
-    });
-
-    const [newSubmission] = await sequelize.query(`
-      SELECT * FROM submissions WHERE id = ?
-    `, {
-      replacements: [result.insertId]
-    });
+    const [newSubmission] = await sequelize.query(
+      isMSSQL 
+        ? `SELECT s.*, c.title as challenge_title, c.points as challenge_points FROM [CH].[Submissions] s JOIN [CH].[Challenges] c ON s.[challenge_id] = c.[id] WHERE s.[id] = @param0`
+        : `SELECT s.*, c.title as challenge_title, c.points as challenge_points FROM submissions s JOIN challenges c ON s.challenge_id = c.id WHERE s.id = ?`,
+      { replacements: createParams([submissionId]) }
+    );
 
     res.status(201).json(newSubmission[0]);
   } catch (error) {
-    console.error('Error submitting solution:', error);
-    res.status(500).json({ error: 'Failed to submit solution' });
+    console.error('Error creating submission:', error);
+    res.status(500).json({ error: 'Failed to create submission', details: error.message });
   }
 });
 
@@ -151,24 +200,19 @@ router.post('/', async (req, res) => {
 router.get('/user/:username', async (req, res) => {
   try {
     const { username } = req.params;
-
-    const [results] = await sequelize.query(`
-      SELECT 
-        s.*,
-        c.title as challengeTitle,
-        c.points as challengePoints
-      FROM submissions s
-      JOIN challenges c ON s.challenge_id = c.id
-      WHERE s.username = ?
-      ORDER BY s.submitted_at DESC
-    `, {
-      replacements: [username]
-    });
+    const isMSSQL = sequelize.getDialect() === 'mssql';
+    
+    const [results] = await sequelize.query(
+      isMSSQL 
+        ? `SELECT s.*, c.title as challenge_title, c.points as challenge_points FROM [CH].[Submissions] s JOIN [CH].[Challenges] c ON s.[challenge_id] = c.[id] WHERE s.[username] = @param0 ORDER BY s.[submitted_at] DESC`
+        : `SELECT s.*, c.title as challenge_title, c.points as challenge_points FROM submissions s JOIN challenges c ON s.challenge_id = c.id WHERE s.username = ? ORDER BY s.submitted_at DESC`,
+      { replacements: createParams([username]) }
+    );
 
     res.json(results);
   } catch (error) {
     console.error('Error fetching user submissions:', error);
-    res.status(500).json({ error: 'Failed to fetch user submissions' });
+    res.status(500).json({ error: 'Failed to fetch user submissions', details: error.message });
   }
 });
 
@@ -176,24 +220,19 @@ router.get('/user/:username', async (req, res) => {
 router.get('/challenge/:challengeId', async (req, res) => {
   try {
     const { challengeId } = req.params;
-
-    const [results] = await sequelize.query(`
-      SELECT 
-        s.*,
-        u.name as userName,
-        u.department as userDepartment
-      FROM submissions s
-      LEFT JOIN users u ON s.username = u.username
-      WHERE s.challenge_id = ?
-      ORDER BY s.submitted_at DESC
-    `, {
-      replacements: [challengeId]
-    });
+    const isMSSQL = sequelize.getDialect() === 'mssql';
+    
+    const [results] = await sequelize.query(
+      isMSSQL 
+        ? `SELECT s.*, u.display_name, u.department FROM [CH].[Submissions] s LEFT JOIN [CH].[Users] u ON s.[username] = u.[username] WHERE s.[challenge_id] = @param0 ORDER BY s.[submitted_at] DESC`
+        : `SELECT s.* FROM submissions s WHERE s.challenge_id = ? ORDER BY s.submitted_at DESC`,
+      { replacements: createParams([challengeId]) }
+    );
 
     res.json(results);
   } catch (error) {
     console.error('Error fetching challenge submissions:', error);
-    res.status(500).json({ error: 'Failed to fetch challenge submissions' });
+    res.status(500).json({ error: 'Failed to fetch challenge submissions', details: error.message });
   }
 });
 
@@ -201,132 +240,187 @@ router.get('/challenge/:challengeId', async (req, res) => {
 router.patch('/:id/review', async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, reviewedBy, reviewComment, pointsAwarded } = req.body;
+    const {
+      status,
+      reviewComment,
+      pointsAwarded,
+      reviewedBy
+    } = req.body;
+
+    const isMSSQL = sequelize.getDialect() === 'mssql';
+
+    // Create review
+    let reviewQuery;
+    if (isMSSQL) {
+      reviewQuery = `
+        INSERT INTO [CH].[SubmissionReviews] (
+          [submission_id], [reviewed_by], [status], [review_comment], [points_awarded]
+        ) OUTPUT INSERTED.[id]
+        VALUES (@param0, @param1, @param2, @param3, @param4)
+      `;
+    } else {
+      reviewQuery = `
+        INSERT INTO submission_reviews (
+          submission_id, reviewed_by, status, review_comment, points_awarded,
+          reviewed_at
+        ) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      `;
+    }
+
+    const [reviewResult] = await sequelize.query(reviewQuery, {
+      replacements: createParams([id, reviewedBy, status, reviewComment, pointsAwarded])
+    });
+
+    let reviewId;
+    if (isMSSQL) {
+      reviewId = reviewResult[0].id;
+    } else {
+      // For SQLite, get the last inserted ID
+      const [lastIdResult] = await sequelize.query('SELECT last_insert_rowid() as id');
+      reviewId = lastIdResult[0].id;
+    }
 
     // Update submission status
-    await sequelize.query(`
-      UPDATE submissions 
-      SET status = ?, reviewed_at = NOW()
-      WHERE id = ?
-    `, {
-      replacements: [status, id]
-    });
+    await sequelize.query(
+      isMSSQL 
+        ? `UPDATE [CH].[Submissions] SET [status] = @param0, [updated_at] = SYSUTCDATETIME() WHERE [id] = @param1`
+        : `UPDATE submissions SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      { replacements: createParams([status, id]) }
+    );
 
-    // Get submission details
-    const [submission] = await sequelize.query(`
-      SELECT * FROM submissions WHERE id = ?
-    `, {
-      replacements: [id]
-    });
+    // Update challenge acceptance status
+    await sequelize.query(
+      isMSSQL 
+        ? `UPDATE [CH].[ChallengeAcceptances] SET [status] = @param0, [updated_at] = SYSUTCDATETIME() WHERE [challenge_id] = (SELECT [challenge_id] FROM [CH].[Submissions] WHERE [id] = @param1) AND [username] = (SELECT [username] FROM [CH].[Submissions] WHERE [id] = @param1)`
+        : `UPDATE challenge_acceptances SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE challenge_id = (SELECT challenge_id FROM submissions WHERE id = ?) AND username = (SELECT username FROM submissions WHERE id = ?)`,
+      { replacements: createParams([status, id, id]) }
+    );
 
-    if (submission.length === 0) {
-      return res.status(404).json({ error: 'Submission not found' });
+    // Award points to user if approved
+    if (status === 'Approved' && pointsAwarded > 0) {
+      await sequelize.query(
+        isMSSQL 
+          ? `UPDATE [CH].[Users] SET [points] = [points] + @param0, [updated_at] = SYSUTCDATETIME() WHERE [username] = (SELECT [username] FROM [CH].[Submissions] WHERE [id] = @param1)`
+          : `UPDATE users SET points = points + ?, updated_at = CURRENT_TIMESTAMP WHERE username = (SELECT username FROM submissions WHERE id = ?)`,
+        { replacements: createParams([pointsAwarded, id]) }
+      );
     }
 
-    const sub = submission[0];
+    const [review] = await sequelize.query(
+      isMSSQL 
+        ? `SELECT * FROM [CH].[SubmissionReviews] WHERE [id] = @param0`
+        : `SELECT * FROM submission_reviews WHERE id = ?`,
+      { replacements: createParams([reviewId]) }
+    );
 
-    // Update acceptance status
-    await sequelize.query(`
-      UPDATE challenge_acceptances 
-      SET status = ?
-      WHERE challenge_id = ? AND username = ?
-    `, {
-      replacements: [status, sub.challenge_id, sub.username]
-    });
-
-    // Update challenge status
-    await sequelize.query(`
-      UPDATE challenges 
-      SET status = ?, reviewed_at = NOW(), reviewed_by = ?, review_comment = ?, awarded_points = ?
-      WHERE id = ?
-    `, {
-      replacements: [status, reviewedBy, reviewComment, pointsAwarded, sub.challenge_id]
-    });
-
-    // Update user points if approved
-    if (status === 'Approved' && pointsAwarded) {
-      await sequelize.query(`
-        UPDATE users 
-        SET total_points = total_points + ?
-        WHERE username = ?
-      `, {
-        replacements: [pointsAwarded, sub.username]
-      });
-    }
-
-    res.json({ message: 'Submission reviewed successfully' });
+    res.json(review[0]);
   } catch (error) {
     console.error('Error reviewing submission:', error);
-    res.status(500).json({ error: 'Failed to review submission' });
+    res.status(500).json({ error: 'Failed to review submission', details: error.message });
   }
 });
 
-// Get all reviews
-router.get('/reviews', async (req, res) => {
-  try {
-    const [results] = await sequelize.query(`
-      SELECT 
-        s.id as submissionId,
-        s.challenge_id as challengeId,
-        s.username,
-        s.status,
-        s.submitted_at as submissionDate,
-        c.title as challengeTitle,
-        c.points as challengePoints,
-        ca.committed_date as commitmentDate,
-        u.name as userName
-      FROM submissions s
-      JOIN challenges c ON s.challenge_id = c.id
-      LEFT JOIN challenge_acceptances ca ON s.challenge_id = ca.challenge_id AND s.username = ca.username
-      LEFT JOIN users u ON s.username = u.username
-      WHERE s.status IN ('Submitted', 'Under Review')
-      ORDER BY s.submitted_at DESC
-    `);
-
-    res.json(results);
-  } catch (error) {
-    console.error('Error fetching reviews:', error);
-    res.status(500).json({ error: 'Failed to fetch reviews' });
-  }
-});
-
-// Get audit log
+// Get audit log for challenge
 router.get('/audit/:challengeId', async (req, res) => {
   try {
     const { challengeId } = req.params;
+    const isMSSQL = sequelize.getDialect() === 'mssql';
+    
+    let query;
+    if (isMSSQL) {
+      query = `
+        SELECT 
+          'Acceptance' as action_type,
+          ca.username,
+          ca.status,
+          ca.accepted_at as timestamp,
+          u.display_name,
+          c.title as challenge_title
+        FROM [CH].[ChallengeAcceptances] ca
+        JOIN [CH].[Challenges] c ON ca.[challenge_id] = c.[id]
+        LEFT JOIN [CH].[Users] u ON ca.[username] = u.[username]
+        WHERE ca.[challenge_id] = @param0
+        
+        UNION ALL
+        
+        SELECT 
+          'Submission' as action_type,
+          s.username,
+          s.status,
+          s.submitted_at as timestamp,
+          u.display_name,
+          c.title as challenge_title
+        FROM [CH].[Submissions] s
+        JOIN [CH].[Challenges] c ON s.[challenge_id] = c.[id]
+        LEFT JOIN [CH].[Users] u ON s.[username] = u.[username]
+        WHERE s.[challenge_id] = @param0
+        
+        UNION ALL
+        
+        SELECT 
+          'Review' as action_type,
+          s.username,
+          sr.status,
+          sr.reviewed_at as timestamp,
+          u.display_name,
+          c.title as challenge_title
+        FROM [CH].[SubmissionReviews] sr
+        JOIN [CH].[Submissions] s ON sr.[submission_id] = s.[id]
+        JOIN [CH].[Challenges] c ON s.[challenge_id] = c.[id]
+        LEFT JOIN [CH].[Users] u ON s.[username] = u.[username]
+        WHERE s.[challenge_id] = @param0
+        
+        ORDER BY timestamp DESC
+      `;
+    } else {
+      query = `
+        SELECT 
+          'Acceptance' as action_type,
+          ca.username,
+          ca.status,
+          ca.accepted_at as timestamp,
+          c.title as challenge_title
+        FROM challenge_acceptances ca
+        JOIN challenges c ON ca.challenge_id = c.id
+        WHERE ca.challenge_id = ?
+        
+        UNION ALL
+        
+        SELECT 
+          'Submission' as action_type,
+          s.username,
+          s.status,
+          s.submitted_at as timestamp,
+          c.title as challenge_title
+        FROM submissions s
+        JOIN challenges c ON s.challenge_id = c.id
+        WHERE s.challenge_id = ?
+        
+        UNION ALL
+        
+        SELECT 
+          'Review' as action_type,
+          s.username,
+          sr.status,
+          sr.reviewed_at as timestamp,
+          c.title as challenge_title
+        FROM submission_reviews sr
+        JOIN submissions s ON sr.submission_id = s.id
+        JOIN challenges c ON s.challenge_id = c.id
+        WHERE s.challenge_id = ?
+        
+        ORDER BY timestamp DESC
+      `;
+    }
 
-    const [results] = await sequelize.query(`
-      SELECT 
-        'submission' as type,
-        s.id as id,
-        s.username as targetUsername,
-        s.status as action,
-        s.submitted_at as timestamp,
-        s.short_description as description
-      FROM submissions s
-      WHERE s.challenge_id = ?
-      
-      UNION ALL
-      
-      SELECT 
-        'acceptance' as type,
-        ca.id as id,
-        ca.username as targetUsername,
-        ca.status as action,
-        ca.accepted_at as timestamp,
-        'Challenge accepted' as description
-      FROM challenge_acceptances ca
-      WHERE ca.challenge_id = ?
-      
-      ORDER BY timestamp DESC
-    `, {
-      replacements: [challengeId, challengeId]
+    const [results] = await sequelize.query(query, {
+      replacements: createParams([challengeId, challengeId, challengeId])
     });
 
     res.json(results);
   } catch (error) {
     console.error('Error fetching audit log:', error);
-    res.status(500).json({ error: 'Failed to fetch audit log' });
+    res.status(500).json({ error: 'Failed to fetch audit log', details: error.message });
   }
 });
 

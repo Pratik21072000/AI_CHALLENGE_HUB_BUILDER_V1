@@ -11,7 +11,7 @@ import { useChallengeAcceptance } from '@/contexts/ChallengeAcceptanceContext';
 import { useSubmission } from '@/contexts/SubmissionContext';
 import { useSubmissionReview } from '@/contexts/SubmissionReviewContext';
 import { useChallenges } from '@/contexts/ChallengesContext';
-import { onLeaderboardRefresh } from '@/utils/leaderboardRefresh';
+// import { onLeaderboardRefresh } from '@/utils/leaderboardRefresh';
 import { localStorageLeaderboard } from '@/services/localStorageLeaderboard.js';
 import { Badge } from '@/components/ui/badge';
 
@@ -158,7 +158,7 @@ export default function NewLeaderboard() {
   // Manual refresh function
   const handleRefresh = () => {
     console.log('🔄 Manual leaderboard refresh triggered');
-    onLeaderboardRefresh();
+    // onLeaderboardRefresh();
     setRefreshKey(prev => prev + 1);
   };
 

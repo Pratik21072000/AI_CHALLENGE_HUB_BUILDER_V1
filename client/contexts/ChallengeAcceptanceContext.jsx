@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { useAuth } from './AuthContext.jsx';
-import { apiService } from '../services/api.js';
-import { toast } from '../hooks/use-toast.js';
+import { useAuth } from './AuthContext';
+import { apiService } from '@/services/api';
+import { toast } from '@/hooks/use-toast';
 
 const ChallengeAcceptanceContext = createContext(undefined);
 

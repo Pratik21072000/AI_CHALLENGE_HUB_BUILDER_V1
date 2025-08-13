@@ -3,26 +3,34 @@ import { sequelize } from '../config/database.js';
 
 const router = express.Router();
 
+// Helper function to create parameter object for MSSQL or array for SQLite
+const createParams = (values) => {
+  const isMSSQL = sequelize.getDialect() === 'mssql';
+  if (isMSSQL) {
+    const params = {};
+    values.forEach((value, index) => {
+      params[`param${index}`] = value;
+    });
+    return params;
+  }
+  return values;
+};
+
 // Get all users
 router.get('/', async (req, res) => {
   try {
-    const [results] = await sequelize.query(`
-      SELECT 
-        u.*,
-        COUNT(DISTINCT ca.challenge_id) as acceptedChallenges,
-        COUNT(DISTINCT s.challenge_id) as submittedChallenges,
-        SUM(CASE WHEN s.status = 'Approved' THEN 1 ELSE 0 END) as approvedSubmissions
-      FROM users u
-      LEFT JOIN challenge_acceptances ca ON u.username = ca.username
-      LEFT JOIN submissions s ON u.username = s.username
-      GROUP BY u.id
-      ORDER BY u.total_points DESC
-    `);
+    const isMSSQL = sequelize.getDialect() === 'mssql';
+    
+    const query = isMSSQL 
+      ? `SELECT * FROM [CH].[Users] ORDER BY [points] DESC, [display_name] ASC`
+      : `SELECT * FROM users ORDER BY points DESC, display_name ASC`;
+
+    const [results] = await sequelize.query(query);
 
     res.json(results);
   } catch (error) {
     console.error('Error fetching users:', error);
-    res.status(500).json({ error: 'Failed to fetch users' });
+    res.status(500).json({ error: 'Failed to fetch users', details: error.message });
   }
 });
 
@@ -30,23 +38,14 @@ router.get('/', async (req, res) => {
 router.get('/:username', async (req, res) => {
   try {
     const { username } = req.params;
-
-    const [results] = await sequelize.query(`
-      SELECT 
-        u.*,
-        COUNT(DISTINCT ca.challenge_id) as acceptedChallenges,
-        COUNT(DISTINCT s.challenge_id) as submittedChallenges,
-        SUM(CASE WHEN s.status = 'Approved' THEN 1 ELSE 0 END) as approvedSubmissions,
-        SUM(CASE WHEN s.status = 'Approved' THEN c.points ELSE 0 END) as totalEarnedPoints
-      FROM users u
-      LEFT JOIN challenge_acceptances ca ON u.username = ca.username
-      LEFT JOIN submissions s ON u.username = s.username
-      LEFT JOIN challenges c ON s.challenge_id = c.id
-      WHERE u.username = ?
-      GROUP BY u.id
-    `, {
-      replacements: [username]
-    });
+    const isMSSQL = sequelize.getDialect() === 'mssql';
+    
+    const [results] = await sequelize.query(
+      isMSSQL 
+        ? `SELECT * FROM [CH].[Users] WHERE [username] = @param0`
+        : `SELECT * FROM users WHERE username = ?`,
+      { replacements: createParams([username]) }
+    );
 
     if (results.length === 0) {
       return res.status(404).json({ error: 'User not found' });
@@ -55,57 +54,83 @@ router.get('/:username', async (req, res) => {
     res.json(results[0]);
   } catch (error) {
     console.error('Error fetching user:', error);
-    res.status(500).json({ error: 'Failed to fetch user' });
+    res.status(500).json({ error: 'Failed to fetch user', details: error.message });
   }
 });
 
-// Create or update user
+// Create new user
 router.post('/', async (req, res) => {
   try {
     const {
       username,
-      name,
-      email,
+      displayName,
+      role,
       department,
-      avatar
+      points
     } = req.body;
 
-    // Check if user exists
-    const [existingUser] = await sequelize.query(`
-      SELECT * FROM users WHERE username = ?
-    `, {
-      replacements: [username]
-    });
+    const isMSSQL = sequelize.getDialect() === 'mssql';
+
+    // Check if user already exists
+    const [existingUser] = await sequelize.query(
+      isMSSQL 
+        ? `SELECT [id] FROM [CH].[Users] WHERE [username] = @param0`
+        : `SELECT id FROM users WHERE username = ?`,
+      { replacements: createParams([username]) }
+    );
 
     if (existingUser.length > 0) {
-      // Update existing user
-      await sequelize.query(`
-        UPDATE users 
-        SET name = ?, email = ?, department = ?, avatar = ?, updated_at = NOW()
-        WHERE username = ?
-      `, {
-        replacements: [name, email, department, avatar, username]
-      });
-    } else {
-      // Create new user
-      await sequelize.query(`
-        INSERT INTO users (username, name, email, department, avatar, total_points, badges)
-        VALUES (?, ?, ?, ?, ?, 0, '[]')
-      `, {
-        replacements: [username, name, email, department, avatar]
-      });
+      return res.status(400).json({ error: 'User already exists' });
     }
 
-    const [user] = await sequelize.query(`
-      SELECT * FROM users WHERE username = ?
-    `, {
-      replacements: [username]
+    let query;
+    if (isMSSQL) {
+      query = `
+        INSERT INTO [CH].[Users] (
+          [username], [display_name], [role], [department], [points]
+        ) OUTPUT INSERTED.[id]
+        VALUES (@param0, @param1, @param2, @param3, @param4)
+      `;
+    } else {
+      query = `
+        INSERT INTO users (
+          username, display_name, role, department, points
+        ) VALUES (?, ?, ?, ?, ?)
+      `;
+    }
+
+    const values = [
+      username,
+      displayName,
+      role || 'Employee',
+      department,
+      points || 0
+    ];
+
+    const [result] = await sequelize.query(query, {
+      replacements: createParams(values)
     });
 
-    res.json(user[0]);
+    let userId;
+    if (isMSSQL) {
+      userId = result[0].id;
+    } else {
+      // For SQLite, get the last inserted ID
+      const [lastIdResult] = await sequelize.query('SELECT last_insert_rowid() as id');
+      userId = lastIdResult[0].id;
+    }
+
+    const [newUser] = await sequelize.query(
+      isMSSQL 
+        ? `SELECT * FROM [CH].[Users] WHERE [id] = @param0`
+        : `SELECT * FROM users WHERE id = ?`,
+      { replacements: createParams([userId]) }
+    );
+
+    res.status(201).json(newUser[0]);
   } catch (error) {
-    console.error('Error creating/updating user:', error);
-    res.status(500).json({ error: 'Failed to create/update user' });
+    console.error('Error creating user:', error);
+    res.status(500).json({ error: 'Failed to create user', details: error.message });
   }
 });
 
@@ -114,46 +139,87 @@ router.patch('/:username/points', async (req, res) => {
   try {
     const { username } = req.params;
     const { points, reason } = req.body;
+    const isMSSQL = sequelize.getDialect() === 'mssql';
 
-    await sequelize.query(`
-      UPDATE users 
-      SET total_points = total_points + ?, updated_at = NOW()
-      WHERE username = ?
-    `, {
-      replacements: [points, username]
+    let query;
+    if (isMSSQL) {
+      query = `
+        UPDATE [CH].[Users] 
+        SET [points] = [points] + @param0, [updated_at] = SYSUTCDATETIME()
+        OUTPUT INSERTED.*
+        WHERE [username] = @param1
+      `;
+    } else {
+      query = `
+        UPDATE users 
+        SET points = points + ?, updated_at = CURRENT_TIMESTAMP
+        WHERE username = ?
+      `;
+    }
+
+    const [result] = await sequelize.query(query, {
+      replacements: createParams([points, username])
     });
 
-    res.json({ message: 'User points updated successfully' });
+    if (isMSSQL) {
+      if (result.length === 0) {
+        return res.status(404).json({ error: 'User not found' });
+      }
+      res.json(result[0]);
+    } else {
+      if (result.changes === 0) {
+        return res.status(404).json({ error: 'User not found' });
+      }
+      // For SQLite, fetch the updated record
+      const [updatedUser] = await sequelize.query(
+        `SELECT * FROM users WHERE username = ?`,
+        { replacements: [username] }
+      );
+      res.json(updatedUser[0]);
+    }
   } catch (error) {
     console.error('Error updating user points:', error);
-    res.status(500).json({ error: 'Failed to update user points' });
+    res.status(500).json({ error: 'Failed to update user points', details: error.message });
   }
 });
 
-// Get user leaderboard
+// Get leaderboard
 router.get('/leaderboard', async (req, res) => {
   try {
-    const [results] = await sequelize.query(`
-      SELECT 
-        u.username,
-        u.name,
-        u.department,
-        u.total_points,
-        u.badges,
-        COUNT(DISTINCT ca.challenge_id) as acceptedChallenges,
-        COUNT(DISTINCT s.challenge_id) as submittedChallenges,
-        SUM(CASE WHEN s.status = 'Approved' THEN 1 ELSE 0 END) as approvedSubmissions
-      FROM users u
-      LEFT JOIN challenge_acceptances ca ON u.username = ca.username
-      LEFT JOIN submissions s ON u.username = s.username
-      GROUP BY u.id
-      ORDER BY u.total_points DESC, u.name ASC
-    `);
+    const isMSSQL = sequelize.getDialect() === 'mssql';
+    
+    let query;
+    if (isMSSQL) {
+      query = `
+        SELECT 
+          [username],
+          [display_name],
+          [role],
+          [department],
+          [points],
+          ROW_NUMBER() OVER (ORDER BY [points] DESC) as rank
+        FROM [CH].[Users] 
+        ORDER BY [points] DESC, [display_name] ASC
+      `;
+    } else {
+      query = `
+        SELECT 
+          username,
+          display_name,
+          role,
+          department,
+          points,
+          (SELECT COUNT(*) + 1 FROM users u2 WHERE u2.points > u1.points) as rank
+        FROM users u1
+        ORDER BY points DESC, display_name ASC
+      `;
+    }
 
+    const [results] = await sequelize.query(query);
     res.json(results);
   } catch (error) {
     console.error('Error fetching leaderboard:', error);
-    res.status(500).json({ error: 'Failed to fetch leaderboard' });
+    res.status(500).json({ error: 'Failed to fetch leaderboard', details: error.message });
   }
 });
 

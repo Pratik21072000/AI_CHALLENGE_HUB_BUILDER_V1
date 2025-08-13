@@ -7,6 +7,31 @@ import { useAuth } from './AuthContext';
 
 const ChallengesContext = createContext(undefined);
 
+// Helper function to normalize challenge data
+const normalizeChallenge = (challenge) => {
+  return {
+    ...challenge,
+    // Ensure tags is always an array
+    tags: Array.isArray(challenge.tags) 
+      ? challenge.tags 
+      : (typeof challenge.tags === 'string' && challenge.tags) 
+        ? JSON.parse(challenge.tags) 
+        : [],
+    // Ensure technologies is always an array
+    technologies: Array.isArray(challenge.technologies) 
+      ? challenge.technologies 
+      : (typeof challenge.technologies === 'string' && challenge.technologies) 
+        ? JSON.parse(challenge.technologies) 
+        : [],
+    // Ensure attachments is always an array
+    attachments: Array.isArray(challenge.attachments) 
+      ? challenge.attachments 
+      : (typeof challenge.attachments === 'string' && challenge.attachments) 
+        ? JSON.parse(challenge.attachments) 
+        : []
+  };
+};
+
 // Helper function to sort challenges by latest created date
 const sortChallengesByLatest = (challenges) => {
   return [...challenges].sort((a, b) => {
@@ -17,9 +42,12 @@ const sortChallengesByLatest = (challenges) => {
 };
 
 export function ChallengesProvider({ children }) {
+  console.log('🔄 ChallengesProvider initializing...');
   const [challenges, setChallenges] = useState([]);
   const [loading, setLoading] = useState(true);
   const { user } = useAuth();
+  
+  console.log('✅ ChallengesProvider initialized with user:', user?.username);
 
   // Load challenges directly from MSSQL database
   useEffect(() => {
@@ -28,27 +56,44 @@ export function ChallengesProvider({ children }) {
         setLoading(true);
         console.log('🔄 Loading challenges from MSSQL database...');
 
-        // Skip API/MSSQL for now since it's not available, try localStorage first
+        // Try to load from API first
+        try {
+          const apiChallenges = await apiService.getChallenges();
+          if (apiChallenges && Array.isArray(apiChallenges)) {
+            const normalizedChallenges = apiChallenges.map(normalizeChallenge);
+            const sortedChallenges = sortChallengesByLatest(normalizedChallenges);
+            setChallenges(sortedChallenges);
+            console.log('✅ Loaded challenges from API:', sortedChallenges.length, 'records');
+            return;
+          }
+        } catch (apiError) {
+          console.log('⚠️ API not available, falling back to localStorage:', apiError.message);
+        }
+
+        // Fallback to localStorage
         console.log('🔄 Loading challenges from localStorage...');
         const stored = localStorage.getItem('challengeHub_challenges');
         if (stored) {
           try {
             const parsed = JSON.parse(stored);
-            const sortedChallenges = sortChallengesByLatest(parsed);
+            const normalizedChallenges = parsed.map(normalizeChallenge);
+            const sortedChallenges = sortChallengesByLatest(normalizedChallenges);
             setChallenges(sortedChallenges);
             console.log('✅ Loaded challenges from localStorage:', sortedChallenges.length, 'records');
           } catch (parseError) {
             console.error('❌ Error parsing localStorage challenges:', parseError);
             // If localStorage fails, load mock data as fallback
             const { mockChallenges } = await import('@/data/mockData');
-            const sortedChallenges = sortChallengesByLatest(mockChallenges);
+            const normalizedChallenges = mockChallenges.map(normalizeChallenge);
+            const sortedChallenges = sortChallengesByLatest(normalizedChallenges);
             setChallenges(sortedChallenges);
             console.log('⚠️ Loaded fallback mock data:', sortedChallenges.length, 'records');
           }
         } else {
           // If no localStorage data, load mock data as fallback
           const { mockChallenges } = await import('@/data/mockData');
-          const sortedChallenges = sortChallengesByLatest(mockChallenges);
+          const normalizedChallenges = mockChallenges.map(normalizeChallenge);
+          const sortedChallenges = sortChallengesByLatest(normalizedChallenges);
           setChallenges(sortedChallenges);
           console.log('⚠️ Loaded fallback mock data:', sortedChallenges.length, 'records');
         }
@@ -75,7 +120,8 @@ export function ChallengesProvider({ children }) {
       const stored = localStorage.getItem('challengeHub_challenges');
       if (stored) {
         const parsed = JSON.parse(stored);
-        const sortedChallenges = sortChallengesByLatest(parsed);
+        const normalizedChallenges = parsed.map(normalizeChallenge);
+        const sortedChallenges = sortChallengesByLatest(normalizedChallenges);
         setChallenges(sortedChallenges);
         console.log('✅ Refreshed challenges from localStorage:', sortedChallenges.length, 'records');
       } else {
@@ -99,14 +145,17 @@ export function ChallengesProvider({ children }) {
     try {
       console.log('💾 Saving challenge to localStorage:', challenge.title);
 
+      // Normalize the challenge before saving
+      const normalizedChallenge = normalizeChallenge(challenge);
+      
       // Save to localStorage
       const stored = JSON.parse(localStorage.getItem('challengeHub_challenges') || '[]');
-      stored.unshift(challenge);
+      stored.unshift(normalizedChallenge);
       localStorage.setItem('challengeHub_challenges', JSON.stringify(stored));
 
       // Update local state
       setChallenges(prev => {
-        const updated = sortChallengesByLatest([challenge, ...prev]);
+        const updated = sortChallengesByLatest([normalizedChallenge, ...prev]);
         console.log('✅ Challenge created in localStorage:', challenge.title);
         return updated;
       });
@@ -149,7 +198,27 @@ export function ChallengesProvider({ children }) {
       lastUpdated: now
     });
 
-    return await addChallenge(newChallenge);
+    // Normalize the challenge before adding
+    const normalizedChallenge = normalizeChallenge(newChallenge);
+    
+    // Try to create via API first
+    try {
+      const apiChallenge = await apiService.createChallenge(normalizedChallenge);
+      if (apiChallenge) {
+        const normalizedApiChallenge = normalizeChallenge(apiChallenge);
+        setChallenges(prev => {
+          const updated = sortChallengesByLatest([normalizedApiChallenge, ...prev]);
+          console.log('✅ Challenge created via API:', normalizedChallenge.title);
+          return updated;
+        });
+        return normalizedApiChallenge;
+      }
+    } catch (apiError) {
+      console.log('⚠️ API not available, falling back to localStorage:', apiError.message);
+    }
+    
+    // Fallback to localStorage
+    return await addChallenge(normalizedChallenge);
   };
 
   // Update challenge in database
@@ -159,10 +228,13 @@ export function ChallengesProvider({ children }) {
 
       const updated = await apiService.updateChallenge(id, updatedChallenge);
       
+      // Normalize the updated challenge
+      const normalizedUpdated = normalizeChallenge(updated);
+      
       // Update local state
       setChallenges(prev => {
         const updatedList = prev.map(challenge => 
-          challenge.id === id ? updated : challenge
+          challenge.id === id ? normalizedUpdated : challenge
         );
         return sortChallengesByLatest(updatedList);
       });
@@ -264,21 +336,29 @@ export function ChallengesProvider({ children }) {
     return PointsService.getUserPointsHistory(userId);
   };
 
+  const contextValue = {
+    challenges,
+    loading,
+    addChallenge,
+    createChallenge: createChallengeHandler,
+    updateChallenge,
+    deleteChallenge,
+    getChallenge,
+    reviewChallenge,
+    processExpiredChallenges,
+    getUserPoints,
+    getUserPointsHistory,
+    refreshChallenges
+  };
+
+  console.log('🔄 ChallengesProvider rendering with context value:', {
+    challengesCount: challenges.length,
+    loading,
+    hasUser: !!user
+  });
+
   return (
-    <ChallengesContext.Provider value={{
-      challenges,
-      loading,
-      addChallenge,
-      createChallenge: createChallengeHandler,
-      updateChallenge,
-      deleteChallenge,
-      getChallenge,
-      reviewChallenge,
-      processExpiredChallenges,
-      getUserPoints,
-      getUserPointsHistory,
-      refreshChallenges
-    }}>
+    <ChallengesContext.Provider value={contextValue}>
       {children}
     </ChallengesContext.Provider>
   );
@@ -287,6 +367,8 @@ export function ChallengesProvider({ children }) {
 export function useChallenges() {
   const context = useContext(ChallengesContext);
   if (context === undefined) {
+    console.error('useChallenges called outside of ChallengesProvider');
+    console.trace('Stack trace for useChallenges error');
     throw new Error('useChallenges must be used within a ChallengesProvider');
   }
   return context;

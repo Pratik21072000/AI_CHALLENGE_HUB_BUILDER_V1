@@ -47,8 +47,15 @@ export function AuthProvider({ children }) {
     if (storedUser) {
       try {
         const userData = JSON.parse(storedUser);
-        setUser(userData);
-        console.log('✅ AuthContext: User restored:', userData.username, userData.role);
+        // Only store essential user info, not sensitive data
+        const safeUserData = {
+          username: userData.username,
+          role: userData.role,
+          displayName: userData.displayName,
+          department: userData.department
+        };
+        setUser(safeUserData);
+        console.log('✅ AuthContext: User restored:', safeUserData.username, safeUserData.role);
       } catch (error) {
         console.error('❌ AuthContext: Failed to parse stored user:', error);
         localStorage.removeItem('challengeHub_user');
@@ -74,6 +81,7 @@ export function AuthProvider({ children }) {
       };
       
       setUser(userData);
+      // Only store essential user info in localStorage
       localStorage.setItem('challengeHub_user', JSON.stringify(userData));
       setIsLoading(false);
       return true;

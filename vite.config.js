@@ -59,11 +59,23 @@ function expressPlugin() {
       
       // Simple Express server integration for development
       server.middlewares.use('/api', async (req, res, next) => {
-        // Simple API proxy for development
+        // Proxy API calls to the backend server
         if (req.url.startsWith('/api/')) {
-          // In development, we'll just return mock responses or proxy to backend if available
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ message: 'API endpoint - configure backend server' }));
+          try {
+            const backendUrl = `http://localhost:3002${req.url}`;
+            const response = await fetch(backendUrl, {
+              method: req.method,
+              headers: req.headers,
+              body: req.body
+            });
+            const data = await response.text();
+            res.setHeader('Content-Type', 'application/json');
+            res.end(data);
+          } catch (error) {
+            console.error('API proxy error:', error);
+            res.setHeader('Content-Type', 'application/json');
+            res.status(500).end(JSON.stringify({ error: 'Backend server not available' }));
+          }
         } else {
           next();
         }

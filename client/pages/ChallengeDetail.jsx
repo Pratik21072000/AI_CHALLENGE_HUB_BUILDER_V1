@@ -30,11 +30,11 @@ import {
   Download,
 } from "lucide-react";
 import Layout from "@/components/Layout.jsx";
-import { useChallenges } from "@/contexts/ChallengesContext.jsx";
-import { useChallengeAcceptance } from "@/contexts/ChallengeAcceptanceContext.jsx";
-import { useSubmission } from "@/contexts/SubmissionContext.jsx";
-import { useSubmissionReview } from "@/contexts/SubmissionReviewContext.jsx";
-import { useAuth } from "@/contexts/AuthContext.jsx";
+import { useChallenges } from "@/contexts/ChallengesContext";
+import { useChallengeAcceptance } from "@/contexts/ChallengeAcceptanceContext";
+import { useSubmission } from "@/contexts/SubmissionContext";
+import { useSubmissionReview } from "@/contexts/SubmissionReviewContext";
+import { useAuth } from "@/contexts/AuthContext";
 import { useChallengeStatus } from "@/hooks/useChallengeStatus.js";
 import { toast } from "@/hooks/use-toast.js";
 import SubmitSolutionDialog from "@/components/SubmitSolutionDialog.jsx";
@@ -45,8 +45,42 @@ import SubmissionOnlyDetailsDialog from "@/components/SubmissionOnlyDetailsDialo
 export default function ChallengeDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { getChallenge } = useChallenges();
+  
+  // Add error handling for context usage
+  let challengesContext;
+  try {
+    challengesContext = useChallenges();
+  } catch (error) {
+    console.error('Error accessing ChallengesContext:', error);
+    return (
+      <Layout>
+        <div className="flex items-center justify-center min-h-screen">
+          <div className="text-center">
+            <h2 className="text-xl font-semibold text-gray-900 mb-2">Loading...</h2>
+            <p className="text-gray-600">Please wait while we load the challenge details.</p>
+          </div>
+        </div>
+      </Layout>
+    );
+  }
+  
+  const { getChallenge, loading: challengesLoading } = challengesContext;
   const { user } = useAuth();
+  
+  // Show loading state if contexts are not ready
+  if (challengesLoading) {
+    return (
+      <Layout>
+        <div className="flex items-center justify-center min-h-screen">
+          <div className="text-center">
+            <h2 className="text-xl font-semibold text-gray-900 mb-2">Loading Challenge...</h2>
+            <p className="text-gray-600">Please wait while we load the challenge details.</p>
+          </div>
+        </div>
+      </Layout>
+    );
+  }
+  
   const {
     acceptChallenge,
     withdrawChallenge,
@@ -92,8 +126,13 @@ export default function ChallengeDetail() {
   });
 
   const challenge = useMemo(() => {
-    if (!id) return null;
-    return getChallenge(id);
+    if (!id || !getChallenge) return null;
+    try {
+      return getChallenge(id);
+    } catch (error) {
+      console.error('Error getting challenge:', error);
+      return null;
+    }
   }, [id, getChallenge]);
 
   const challengeAcceptances = useMemo(() => {

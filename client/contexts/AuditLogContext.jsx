@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { apiService } from '../services/api.js';
-import { toast } from '../hooks/use-toast.js';
+import { apiService } from '@/services/api';
+import { toast } from '@/hooks/use-toast';
 
 const AuditLogContext = createContext(undefined);
 

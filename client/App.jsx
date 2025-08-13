@@ -1,6 +1,5 @@
 import "./global.css";
 import React, { useEffect } from "react";
-import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner.jsx";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -30,6 +29,7 @@ const App = () => {
   useEffect(() => {
     console.log('🚀 Challenge Hub App Starting');
     console.log('✅ Application initialized successfully');
+    console.log('🌐 Current URL:', window.location.href);
   }, []);
 
   return (
@@ -41,7 +41,6 @@ const App = () => {
               <SubmissionProvider>
                 <SubmissionReviewProvider>
                   <AuditLogProvider>
-                    <Toaster />
                     <Sonner />
                     <BrowserRouter>
                       <Routes>

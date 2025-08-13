@@ -1,4 +1,4 @@
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3002/api';
 
 class ApiService {
   constructor() {
@@ -20,12 +20,21 @@ class ApiService {
       
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
+        const errorMessage = errorData.error || errorData.message || `HTTP error! status: ${response.status}`;
+        const error = new Error(errorMessage);
+        error.status = response.status;
+        error.details = errorData.details;
+        throw error;
       }
 
       return await response.json();
     } catch (error) {
-      console.error('API request failed:', error);
+      console.error('API request failed:', {
+        url,
+        error: error.message,
+        status: error.status,
+        details: error.details
+      });
       throw error;
     }
   }
@@ -73,7 +82,7 @@ class ApiService {
   }
 
   async getChallengeAcceptanceStatus(challengeId, username) {
-    return this.request(`/challenges/${challengeId}/acceptance-status?username=${username}`);
+    return this.request(`/challenges/${challengeId}/acceptance-status?username=${encodeURIComponent(username)}`);
   }
 
   async updateChallenge(id, challengeData) {
@@ -106,7 +115,7 @@ class ApiService {
   }
 
   async getUserSubmissions(username) {
-    return this.request(`/submissions/user/${username}`);
+    return this.request(`/submissions/user/${encodeURIComponent(username)}`);
   }
 
   async getChallengeSubmissions(challengeId) {
@@ -134,7 +143,7 @@ class ApiService {
   }
 
   async getUser(username) {
-    return this.request(`/users/${username}`);
+    return this.request(`/users/${encodeURIComponent(username)}`);
   }
 
   async createUser(userData) {
@@ -145,7 +154,7 @@ class ApiService {
   }
 
   async updateUserPoints(username, points, reason) {
-    return this.request(`/users/${username}/points`, {
+    return this.request(`/users/${encodeURIComponent(username)}/points`, {
       method: 'PATCH',
       body: JSON.stringify({ points, reason }),
     });

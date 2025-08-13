@@ -196,7 +196,7 @@ export default function Index() {
   // Get unique technologies from all challenges
   const getAvailableTechnologies = () => {
     const allTags = challenges.reduce((acc, challenge) => {
-      return acc.concat(challenge.tags || []);
+      return acc.concat(Array.isArray(challenge.tags) ? challenge.tags : []);
     }, []);
     const uniqueTags = [...new Set(allTags)].sort();
     return uniqueTags;
@@ -685,7 +685,7 @@ export default function Index() {
   const filteredChallenges = challenges.filter((challenge) => {
     const matchesSearch = challenge.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
                          challenge.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                         challenge.tags.some(tag => tag.toLowerCase().includes(searchQuery.toLowerCase()));
+                         (Array.isArray(challenge.tags) && challenge.tags.some(tag => tag.toLowerCase().includes(searchQuery.toLowerCase())));
 
     // Apply search filter
     if (!matchesSearch) return false;
@@ -717,7 +717,7 @@ export default function Index() {
 
     // Apply technology filter (All Technologies dropdown)
     if (technologyFilter !== "all") {
-      const hasTechnology = challenge.tags.some(tag =>
+      const hasTechnology = Array.isArray(challenge.tags) && challenge.tags.some(tag =>
         tag.toLowerCase().includes(technologyFilter.toLowerCase()) ||
         technologyFilter.toLowerCase().includes(tag.toLowerCase())
       );
@@ -977,12 +977,12 @@ export default function Index() {
 
                   {/* Challenge Tags */}
                   <div className="flex flex-wrap gap-1 mb-3">
-                    {challenge.tags.slice(0, 3).map((tag, index) => (
+                    {Array.isArray(challenge.tags) && challenge.tags.slice(0, 3).map((tag, index) => (
                       <Badge key={index} variant="outline" className="text-xs">
                         {tag}
                       </Badge>
                     ))}
-                    {challenge.tags.length > 3 && (
+                    {Array.isArray(challenge.tags) && challenge.tags.length > 3 && (
                       <Badge variant="outline" className="text-xs">
                         +{challenge.tags.length - 3} more
                       </Badge>

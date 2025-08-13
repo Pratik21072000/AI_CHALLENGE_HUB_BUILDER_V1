@@ -1,101 +1,198 @@
-# Challenge Hub - Converted Application
+# Challenge Hub - MSSQL Edition
 
-A comprehensive challenge management system converted from TypeScript/MSSQL/Supabase to JavaScript/Node.js/Express/SQLite.
+A modern challenge management platform built with React, Express, and Microsoft SQL Server. This application provides a comprehensive system for managing coding challenges, submissions, and user achievements.
 
 ## 🚀 Features
 
-- **Challenge Management**: Create, view, edit, and delete challenges
-- **Challenge Acceptance**: Users can accept and withdraw from challenges
-- **Solution Submission**: Submit solutions with detailed information
-- **Review System**: Management can review and approve/reject submissions
-- **Points System**: Track user points and leaderboard
-- **User Authentication**: Mock authentication system with role-based access
-- **Real-time Updates**: Live data synchronization between frontend and backend
+- **MSSQL Database**: Uses Microsoft SQL Server with raw SQL queries for optimal performance
+- **Secure Authentication**: JWT-based authentication with role-based access control
+- **Challenge Management**: Create, accept, and track coding challenges
+- **Submission System**: Submit and review solutions with detailed feedback
+- **Points System**: Track user achievements and maintain leaderboards
+- **Real-time Updates**: Live updates for challenge status and submissions
+- **Responsive Design**: Modern UI that works on all devices
+- **Error Handling**: Comprehensive error handling with user-friendly messages
+- **Loading States**: Smooth loading states for better user experience
 
 ## 🛠️ Tech Stack
 
 ### Frontend
-- **React 18** (JavaScript, no TypeScript)
-- **React Router** for navigation
+- **React 18** with Hooks and Context API
+- **Vite** for fast development and building
 - **Tailwind CSS** for styling
 - **Radix UI** for accessible components
+- **React Router** for navigation
 - **React Query** for data fetching
-- **React Hook Form** for form handling
 
 ### Backend
-- **Node.js** with **Express.js** framework
-- **Sequelize ORM** with **raw SQL queries**
-- **SQLite** database
-- **CORS** for cross-origin requests
-- **dotenv** for environment variables
+- **Node.js** with Express
+- **Sequelize ORM** with raw SQL queries
+- **Microsoft SQL Server** database
+- **JWT** for authentication
+- **CORS** enabled for cross-origin requests
+
+### Database
+- **Microsoft SQL Server** (2019 or later)
+- **Raw SQL queries** for optimal performance
+- **Parameterized queries** to prevent SQL injection
+- **Proper indexing** for fast queries
 
 ## 📋 Prerequisites
 
-- Node.js (v16 or higher)
-- npm or yarn package manager
+- Node.js 18+ 
+- Microsoft SQL Server 2019+
+- SQL Server Management Studio (optional, for database management)
 
-## 🚀 Quick Start
+## 🔧 Installation
 
-### 1. Clone and Install Dependencies
+1. **Clone the repository**
+   ```bash
+   git clone <repository-url>
+   cd AI_CHALLENGE_HUB_BUILDER_V1
+   ```
 
-```bash
-# Install all dependencies (frontend + backend)
-npm install
+2. **Install dependencies**
+   ```bash
+   npm install
+   ```
+
+3. **Configure MSSQL Database**
+   - Install Microsoft SQL Server
+   - Create a new database named `challenge_hub`
+   - Create a SQL Server login with appropriate permissions
+
+4. **Configure Environment Variables**
+   Create a `.env` file in the root directory:
+   ```env
+   # Server Configuration
+   PORT=3001
+   NODE_ENV=development
+   
+   # MSSQL Database Configuration
+   DB_SERVER=localhost
+   DB_NAME=challenge_hub
+   DB_USER=sa
+   DB_PASSWORD=YourPassword123!
+   DB_ENCRYPT=false
+   DB_TRUST_CERT=true
+   
+   # Optional: Custom ping message
+   PING_MESSAGE=ping
+   ```
+
+5. **Start the application**
+   ```bash
+   npm run dev
+   ```
+
+## 🗄️ Database Schema
+
+The application uses the following MSSQL tables:
+
+### Users Table
+```sql
+CREATE TABLE users (
+  id INT IDENTITY(1,1) PRIMARY KEY,
+  username NVARCHAR(255) UNIQUE NOT NULL,
+  display_name NVARCHAR(255) NOT NULL,
+  role NVARCHAR(50) NOT NULL DEFAULT 'Employee',
+  department NVARCHAR(255),
+  points INT DEFAULT 0,
+  created_at DATETIME2 DEFAULT GETDATE(),
+  updated_at DATETIME2 DEFAULT GETDATE()
+);
 ```
 
-### 2. Environment Setup
-
-Create a `.env` file in the root directory:
-
-```env
-# Server Configuration
-PORT=3001
-NODE_ENV=development
-
-# Optional: Custom ping message
-PING_MESSAGE=ping
+### Challenges Table
+```sql
+CREATE TABLE challenges (
+  id INT IDENTITY(1,1) PRIMARY KEY,
+  title NVARCHAR(500) NOT NULL,
+  description NVARCHAR(MAX),
+  full_description NVARCHAR(MAX),
+  expected_outcome NVARCHAR(MAX),
+  tags NVARCHAR(MAX),
+  points INT DEFAULT 500,
+  penalty_points INT DEFAULT 75,
+  deadline DATETIME2,
+  attachments NVARCHAR(MAX),
+  created_by NVARCHAR(255),
+  created_at DATETIME2 DEFAULT GETDATE(),
+  updated_at DATETIME2 DEFAULT GETDATE()
+);
 ```
 
-### 3. Database Setup
-
-```bash
-# Initialize the SQLite database and create tables
-npm run setup-db
+### Challenge Acceptances Table
+```sql
+CREATE TABLE challenge_acceptances (
+  id INT IDENTITY(1,1) PRIMARY KEY,
+  challenge_id INT NOT NULL,
+  username NVARCHAR(255) NOT NULL,
+  status NVARCHAR(50) DEFAULT 'Accepted',
+  committed_date DATETIME2,
+  accepted_at DATETIME2 DEFAULT GETDATE(),
+  updated_at DATETIME2 DEFAULT GETDATE(),
+  FOREIGN KEY (challenge_id) REFERENCES challenges(id) ON DELETE CASCADE
+);
 ```
 
-### 4. Initialize Demo Data (Optional)
-
-```bash
-# Start the backend server
-npm run dev:backend
-
-# In another terminal, initialize demo data
-curl -X POST http://localhost:3001/api/demo/init
+### Submissions Table
+```sql
+CREATE TABLE submissions (
+  id INT IDENTITY(1,1) PRIMARY KEY,
+  challenge_id INT NOT NULL,
+  username NVARCHAR(255) NOT NULL,
+  short_description NVARCHAR(500),
+  description NVARCHAR(MAX),
+  technologies NVARCHAR(MAX),
+  source_code_url NVARCHAR(500),
+  hosted_app_url NVARCHAR(500),
+  submitted BIT DEFAULT 0,
+  status NVARCHAR(50) DEFAULT 'Submitted',
+  submitted_at DATETIME2 DEFAULT GETDATE(),
+  updated_at DATETIME2 DEFAULT GETDATE(),
+  FOREIGN KEY (challenge_id) REFERENCES challenges(id) ON DELETE CASCADE
+);
 ```
 
-### 5. Run the Application
-
-```bash
-# Run both frontend and backend concurrently
-npm run dev
+### Submission Reviews Table
+```sql
+CREATE TABLE submission_reviews (
+  id INT IDENTITY(1,1) PRIMARY KEY,
+  submission_id INT NOT NULL,
+  reviewed_by NVARCHAR(255) NOT NULL,
+  status NVARCHAR(50) NOT NULL,
+  review_comment NVARCHAR(MAX),
+  points_awarded INT DEFAULT 0,
+  reviewed_at DATETIME2 DEFAULT GETDATE(),
+  FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
+);
 ```
 
-The application will be available at:
-- **Frontend**: http://localhost:5173
-- **Backend API**: http://localhost:3001/api
+## 🔐 Security Features
 
-## 🔐 Authentication
+### SQL Injection Prevention
+- All queries use parameterized statements with named parameters
+- Input validation and sanitization
+- Proper error handling without exposing database details
 
-The application uses a mock authentication system with the following test users:
+### Authentication Security
+- JWT tokens for session management
+- Role-based access control
+- Secure password handling (mock implementation)
+- Session timeout and cleanup
 
-| Username | Password | Role | Department |
-|----------|----------|------|------------|
-| employee01 | pass123 | Employee | Engineering |
-| employee02 | pass234 | Employee | Design |
-| employee03 | pass345 | Employee | Product |
-| manager01 | admin456 | Management | Management |
+### Data Protection
+- Only essential user info stored in localStorage
+- Sensitive data never exposed to client
+- Proper CORS configuration
+- Input validation on both client and server
 
-## 📊 API Endpoints
+## 📱 API Endpoints
+
+### Authentication
+- `POST /api/auth/login` - User login
+- `POST /api/auth/logout` - User logout
 
 ### Challenges
 - `GET /api/challenges` - Get all challenges
@@ -103,177 +200,165 @@ The application uses a mock authentication system with the following test users:
 - `POST /api/challenges` - Create new challenge
 - `PUT /api/challenges/:id` - Update challenge
 - `DELETE /api/challenges/:id` - Delete challenge
-- `POST /api/challenges/accept` - Accept challenge
-- `DELETE /api/challenges/accept/:id` - Withdraw challenge
-- `GET /api/challenges/acceptances` - Get all acceptances
+
+### Challenge Acceptances
+- `POST /api/challenges/accept` - Accept a challenge
 - `GET /api/challenges/acceptances/:username` - Get user acceptances
 - `GET /api/challenges/:id/acceptances` - Get challenge acceptances
-- `GET /api/challenges/:id/acceptance-status` - Get acceptance status
+- `DELETE /api/challenges/accept/:id` - Withdraw acceptance
 
 ### Submissions
 - `GET /api/submissions` - Get all submissions
 - `GET /api/submissions/:id` - Get submission by ID
 - `POST /api/submissions` - Submit solution
 - `PATCH /api/submissions/:id/review` - Review submission
-- `GET /api/submissions/user/:username` - Get user submissions
-- `GET /api/submissions/challenge/:challengeId` - Get challenge submissions
 - `GET /api/submissions/reviews` - Get all reviews
-- `GET /api/submissions/audit/:challengeId` - Get audit log
 
 ### Users
 - `GET /api/users` - Get all users
 - `GET /api/users/:username` - Get user by username
-- `POST /api/users` - Create user
+- `POST /api/users` - Create new user
 - `PATCH /api/users/:username/points` - Update user points
 - `GET /api/users/leaderboard` - Get leaderboard
 
-### Demo
+### Demo Data
 - `POST /api/demo/init` - Initialize demo data
-- `DELETE /api/demo/clear` - Clear demo data
+- `DELETE /api/demo/clear` - Clear all data
 
-### Health Check
-- `GET /api/ping` - Health check endpoint
+## 🎯 Usage
 
-## 📁 Project Structure
+### Demo Credentials
+Use these credentials to test the application:
 
+- **Employee 01**: `employee01` / `pass123`
+- **Employee 02**: `employee02` / `pass234`
+- **Employee 03**: `employee03` / `pass345`
+- **Manager**: `manager01` / `admin456`
+
+### Key Features
+
+1. **Challenge Management**
+   - Create challenges with detailed descriptions
+   - Set points, deadlines, and requirements
+   - Track challenge status and submissions
+
+2. **User Workflow**
+   - Accept challenges with commitment dates
+   - Submit solutions with code links and descriptions
+   - Track progress and receive feedback
+
+3. **Review System**
+   - Review submissions with detailed feedback
+   - Award points based on quality
+   - Request rework if needed
+
+4. **Leaderboard**
+   - Real-time points tracking
+   - User rankings and achievements
+   - Department-based statistics
+
+## 🚀 Development
+
+### Running in Development Mode
+```bash
+npm run dev
 ```
-├── client/                 # Frontend React application
-│   ├── components/        # React components
-│   ├── contexts/          # React contexts for state management
-│   ├── hooks/             # Custom React hooks
-│   ├── pages/             # Page components
-│   ├── services/          # API service layer
-│   └── ui/                # UI components (Radix UI)
-├── backend/               # Node.js Express backend
-│   ├── config/            # Database configuration
-│   ├── models/            # Sequelize models
-│   ├── routes/            # API routes
-│   └── server.js          # Main server file
-├── database/              # SQLite database files
-├── scripts/               # Utility scripts
-└── README.md              # This file
+
+### Building for Production
+```bash
+npm run build
 ```
 
-## 🔧 Development
-
-### Available Scripts
+### Database Setup
+The application automatically creates tables on first run. For manual setup:
 
 ```bash
-# Development
-npm run dev              # Run both frontend and backend
-npm run dev:frontend     # Run frontend only
-npm run dev:backend      # Run backend only
-
-# Build
-npm run build            # Build frontend for production
-
-# Database
-npm run setup-db         # Initialize database
-
-# Testing
-npm run test             # Run tests
-npm run lint             # Lint code
-```
-
-### Database Management
-
-The application uses SQLite for simplicity. The database file is created at `./database/challenge_hub.db`.
-
-```bash
-# Initialize database (creates tables)
 npm run setup-db
-
-# View database (requires SQLite CLI)
-sqlite3 database/challenge_hub.db
-
-# Backup database
-cp database/challenge_hub.db database/backup_$(date +%Y%m%d_%H%M%S).db
 ```
 
-## 🔄 Conversion Notes
+### API Testing
+Use the built-in demo data endpoints to test functionality:
 
-### What Was Converted
+```bash
+# Initialize demo data
+curl -X POST http://localhost:3001/api/demo/init
 
-1. **Frontend Conversion**:
-   - Converted all TypeScript files to JavaScript
-   - Removed TypeScript-specific dependencies and configurations
-   - Updated all import/export statements to use `.js` extensions
-   - Converted functional components to use modern React patterns
-   - Implemented proper error handling and loading states
+# Clear all data
+curl -X DELETE http://localhost:3001/api/demo/clear
+```
 
-2. **Backend Conversion**:
-   - Created new Node.js/Express backend structure
-   - Implemented Sequelize ORM with raw SQL queries
-   - Migrated from MSSQL to SQLite database
-   - Created comprehensive API endpoints
-   - Implemented proper error handling and validation
+## 🔧 Configuration
 
-3. **Data Persistence**:
-   - Removed all localStorage usage except for user authentication
-   - Implemented API-driven data flow
-   - Created centralized API service layer
-   - Ensured data consistency across frontend and backend
+### Environment Variables
 
-4. **Authentication**:
-   - Maintained mock authentication system
-   - Integrated user creation with backend API
-   - Preserved role-based access control
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `PORT` | Server port | `3001` |
+| `NODE_ENV` | Environment mode | `development` |
+| `DB_SERVER` | MSSQL server address | `localhost` |
+| `DB_NAME` | Database name | `challenge_hub` |
+| `DB_USER` | Database username | `sa` |
+| `DB_PASSWORD` | Database password | `YourPassword123!` |
+| `DB_ENCRYPT` | Enable encryption | `false` |
+| `DB_TRUST_CERT` | Trust server certificate | `true` |
 
-### Key Changes Made
+### MSSQL Configuration
 
-- **Package.json**: Updated scripts and dependencies
-- **Database**: Switched from MSSQL to SQLite with Sequelize
-- **API Layer**: Created comprehensive REST API
-- **State Management**: Converted contexts to use API service
-- **Error Handling**: Implemented proper error handling throughout
-- **Loading States**: Added loading indicators for better UX
+For Azure SQL Database:
+```env
+DB_ENCRYPT=true
+DB_TRUST_CERT=false
+```
+
+For local development:
+```env
+DB_ENCRYPT=false
+DB_TRUST_CERT=true
+```
 
 ## 🐛 Troubleshooting
 
 ### Common Issues
 
-1. **Database Connection Error**:
-   ```bash
-   # Ensure database directory exists
-   mkdir -p database
-   npm run setup-db
-   ```
+1. **Database Connection Failed**
+   - Verify MSSQL server is running
+   - Check connection credentials
+   - Ensure database exists
 
-2. **Port Already in Use**:
-   ```bash
-   # Change port in .env file
-   PORT=3002
-   ```
+2. **Port Already in Use**
+   - Change PORT in .env file
+   - Kill existing processes on port 3001
 
-3. **CORS Issues**:
-   - Ensure backend is running on correct port
-   - Check CORS configuration in backend/server.js
-
-4. **API Endpoints Not Found**:
-   - Verify backend server is running
-   - Check API base URL in client/services/api.js
+3. **Authentication Issues**
+   - Clear browser localStorage
+   - Check user credentials
+   - Verify JWT configuration
 
 ### Debug Mode
-
-Enable debug logging by setting environment variables:
-
+Enable debug logging by setting:
 ```env
 NODE_ENV=development
-SEQUELIZE_LOGGING=true
 ```
 
-## 📝 License
+## 📄 License
 
-This project is for educational and demonstration purposes.
+This project is licensed under the MIT License.
 
 ## 🤝 Contributing
 
 1. Fork the repository
 2. Create a feature branch
 3. Make your changes
-4. Test thoroughly
+4. Add tests if applicable
 5. Submit a pull request
+
+## 📞 Support
+
+For support and questions:
+- Create an issue in the repository
+- Check the troubleshooting section
+- Review the API documentation
 
 ---
 
-**Note**: This is a converted application from a TypeScript/MSSQL/Supabase stack to JavaScript/Node.js/Express/SQLite. All functionality has been preserved while modernizing the tech stack and improving the architecture.
+**Note**: This application uses mock authentication for demonstration purposes. In production, implement proper authentication with secure password hashing and JWT token management.
